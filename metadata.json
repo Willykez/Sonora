@@ -1,0 +1,6 @@
+{
+  "name": "SONORA",
+  "description": "Offline-first native Android music and video player with Material 3 design, Media3 playback, waveform seeking, video gestures, subtitles, and local storage scanning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
