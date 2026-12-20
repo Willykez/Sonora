@@ -21,7 +21,6 @@ import com.example.playback.effects.AudioEffectsManager
 import com.example.playback.engine.SonoraPlaybackController
 import com.example.playback.queue.QueueManager
 import com.example.playback.video.VideoPlaybackCoordinator
-import com.example.playback.visualizer.AudioVisualizerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +36,6 @@ class SonoraAppContainer(private val application: Application) {
     val scanner: LocalMediaScanner = LocalMediaScanner(application, database)
     val lyricsRepository: LyricsRepository = LyricsRepository(application, database.lyricsDao())
     val audioEffectsManager: AudioEffectsManager = AudioEffectsManager(database.libraryMetaDao(), applicationScope)
-    val visualizerManager: AudioVisualizerManager = AudioVisualizerManager(applicationScope)
     val crossfadeCoordinator: CrossfadeCoordinator = CrossfadeCoordinator(applicationScope)
     val queueManager: QueueManager = QueueManager(
         mediaDao = database.mediaDao(),
@@ -111,7 +109,6 @@ class SonoraAppContainer(private val application: Application) {
             hasBassBoost = fx.supportsBassBoost,
             hasVirtualizer = fx.supportsVirtualizer,
             hasLoudnessEnhancer = fx.supportsLoudnessEnhancer,
-            hasHardwareVisualizer = visualizerManager.hasNativeVisualizerSupport(),
             audioDecodersSummary = if (audioTypes.isEmpty()) "System default" else audioTypes.joinToString(", "),
             videoDecodersSummary = if (videoTypes.isEmpty()) "System default" else videoTypes.joinToString(", "),
             artworkCacheBytes = getArtworkCacheBytes(),

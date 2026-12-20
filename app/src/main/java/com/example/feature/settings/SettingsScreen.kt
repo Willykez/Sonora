@@ -30,7 +30,6 @@ import com.example.core.domain.model.DecoderPreference
 import com.example.core.domain.model.DeviceDiagnostics
 import com.example.core.domain.model.ReplayGainMode
 import com.example.core.domain.model.SubtitleColorOption
-import com.example.core.domain.model.VisualizerMode
 
 @Composable
 fun SettingsScreen(
@@ -41,7 +40,6 @@ fun SettingsScreen(
     onDynamicAccentChange: (Boolean) -> Unit,
     onAccentPresetChange: (AccentPreset) -> Unit,
     onGridColumnsChange: (Int) -> Unit,
-    onVisualizerModeChange: (VisualizerMode) -> Unit,
     onGaplessChange: (Boolean) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
     onReplayGainChange: (ReplayGainMode) -> Unit,
@@ -154,18 +152,6 @@ fun SettingsScreen(
                             selected = settings.albumGridColumns == cols,
                             modifier = Modifier.weight(1f),
                             onClick = { onGridColumnsChange(cols) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Default Visualizer Style", style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary))
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(VisualizerMode.entries, key = { it.name }) { mode ->
-                        SelectablePill(
-                            label = mode.label,
-                            selected = settings.visualizerMode == mode,
-                            onClick = { onVisualizerModeChange(mode) }
                         )
                     }
                 }
@@ -347,7 +333,6 @@ fun SettingsScreen(
                 DiagnosticRow("Hardware Equalizer", if (diagnostics.hasEqualizer) "Supported" else "Unavailable")
                 DiagnosticRow("Bass Boost / Virtualizer", "${if (diagnostics.hasBassBoost) "Yes" else "No"} / ${if (diagnostics.hasVirtualizer) "Yes" else "No"}")
                 DiagnosticRow("Loudness Enhancer", if (diagnostics.hasLoudnessEnhancer) "Supported" else "Unavailable")
-                DiagnosticRow("Audio Session Visualizer", if (diagnostics.hasHardwareVisualizer) "API available (fallback active w/o mic perm)" else "Reactive mode")
                 Spacer(Modifier.height(6.dp))
                 Text("Audio Decoders: ${diagnostics.audioDecodersSummary}", style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary))
                 Text("Video Decoders: ${diagnostics.videoDecodersSummary}", style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary))

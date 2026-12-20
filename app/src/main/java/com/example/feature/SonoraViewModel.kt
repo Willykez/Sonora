@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.SonoraAppContainer
+import com.example.core.common.Formatters
 import com.example.core.datastore.SonoraSettings
 import com.example.core.designsystem.theme.SonoraThemeMode
 import com.example.core.domain.model.*
@@ -66,8 +67,6 @@ class SonoraViewModel(
     val videoPlayerState: StateFlow<VideoPlayerUiState> = playbackController.videoState
     val audioEffectsManager = container.audioEffectsManager
     val audioEffectsState: StateFlow<AudioEffectsState> = audioEffectsManager.state
-    val visualizerManager = container.visualizerManager
-    val visualizerState: StateFlow<VisualizerState> = visualizerManager.state
     val codecInfo: StateFlow<VideoCodecInfo> = playbackController.codecInfo
     val subtitleCues: StateFlow<List<SubtitleCue>> = playbackController.subtitleCues
     val subtitleOffsetMs: StateFlow<Long> = playbackController.subtitleOffsetMs
@@ -75,12 +74,28 @@ class SonoraViewModel(
     private val _diagnostics = MutableStateFlow(DeviceDiagnostics())
     val diagnostics: StateFlow<DeviceDiagnostics> = _diagnostics.asStateFlow()
 
-    val continueListening: StateFlow<List<MediaItemModel>> = audioItems
-        .map { list -> list.filter { it.durationMs > 0L && it.id == settings.value.lastAudioMediaId }.ifEmpty { list.take(6) } }
+    private val _deviceStorageStats = MutableStateFlow(Formatters.deviceStorageStats())
+    val deviceStorageStats: StateFlow<Pair<Long, Long>> = _deviceStorageStats.asStateFlow()
+
+    val allMediaItems: StateFlow<List<MediaItemModel>> = combine(audioItems, videoItems) { a, v -> a + v }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val continueListening: StateFlow<List<MediaItemModel>> = combine(audioItems, settings) { list, cfg ->
+        val withProgress = list.filter { it.lastPositionMs > 0L }.sortedByDescending { it.lastPlayedAt }
+        val active = list.firstOrNull { it.id == cfg.lastAudioMediaId }
+        buildList {
+            if (active != null) add(active)
+            withProgress.forEach { if (none { ex -> ex.id == it.id }) add(it) }
+            if (isEmpty()) addAll(list.take(6))
+        }.take(6)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val continueWatching: StateFlow<List<MediaItemModel>> = videoItems
-        .map { list -> list.take(6) }
+        .map { list ->
+            val withProgress = list.filter { it.lastPositionMs > 0L }.sortedByDescending { it.lastPlayedAt }
+            val rest = list.filter { it.lastPositionMs <= 0L }.sortedByDescending { it.dateAddedSec }
+            (withProgress + rest).take(6)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentlyAdded: StateFlow<List<MediaItemModel>> = combine(audioItems, videoItems) { a, v ->
@@ -92,10 +107,15 @@ class SonoraViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val lyricsRepository = container.lyricsRepository
-    val lyricsState: StateFlow<LyricsState> = audioPlayerState
-        .map { it.currentTrack?.id }
-        .distinctUntilChanged()
-        .flatMapLatest { mediaId -> lyricsRepository.observeLyrics(mediaId) }
+    val lyricsState: StateFlow<LyricsState> = combine(
+        audioPlayerState.map { it.currentTrack }.distinctUntilChanged { a, b ->
+            a?.id == b?.id && a?.contentUri == b?.contentUri
+        },
+        settings.map { it.safTreeUris }.distinctUntilChanged()
+    ) { track, safTrees -> track to safTrees }
+        .flatMapLatest { (track, safTrees) ->
+            lyricsRepository.observeLyricsForTrack(track, safTrees)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LyricsState())
 
     fun importLrcUri(uri: Uri) {
@@ -229,19 +249,6 @@ class SonoraViewModel(
         if (_hasPermission.value) {
             scanDeviceMedia()
         }
-        viewModelScope.launch {
-            audioPlayerState.collect { st ->
-                visualizerManager.setPlaybackActive(
-                    active = st.isPlaying,
-                    seed = st.currentTrack?.id ?: 1L
-                )
-            }
-        }
-        viewModelScope.launch {
-            settings.map { it.visualizerMode }.distinctUntilChanged().collect { mode ->
-                visualizerManager.setMode(mode)
-            }
-        }
         refreshDiagnostics()
     }
 
@@ -255,6 +262,7 @@ class SonoraViewModel(
         if (_isScanning.value) return
         viewModelScope.launch {
             _isScanning.value = true
+            _deviceStorageStats.value = Formatters.deviceStorageStats()
             val result = runCatching { scanner.scanMediaStore() }.getOrElse {
                 ScanResult(0, 0, 0L)
             }
@@ -309,6 +317,40 @@ class SonoraViewModel(
         val list = if (queue.isEmpty()) listOf(track) else queue
         val idx = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         playbackController.playAudioQueue(list, idx)
+    }
+
+    fun playAllInFolder(items: List<MediaItemModel>, shuffle: Boolean = false) {
+        val audioOnly = items.filter { it.kind == MediaKind.AUDIO }
+        if (audioOnly.isEmpty()) return
+        val queue = if (shuffle) audioOnly.shuffled() else audioOnly
+        playbackController.playAudioQueue(queue, 0)
+    }
+
+    fun playNext(item: MediaItemModel) {
+        playbackController.playNextInQueue(item)
+        _lastScanMessage.value = "Queued next: ${Formatters.formatSmartTitle(item.title)}"
+    }
+
+    fun addToQueue(item: MediaItemModel) {
+        playbackController.addToQueue(item)
+        _lastScanMessage.value = "Added to queue: ${Formatters.formatSmartTitle(item.title)}"
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, mediaId: Long) {
+        viewModelScope.launch {
+            repository.addToPlaylist(playlistId, mediaId)
+            _lastScanMessage.value = "Added track to playlist"
+        }
+    }
+
+    fun skipVideoBy(delta: Int) {
+        val list = videoItems.value
+        val current = videoPlayerState.value.currentVideo ?: return
+        if (list.isEmpty()) return
+        val idx = list.indexOfFirst { it.id == current.id }
+        if (idx < 0) return
+        val nextIdx = (idx + delta).mod(list.size)
+        playbackController.selectVideo(list[nextIdx])
     }
 
     fun openExternalUri(uri: Uri, mimeType: String?) {
@@ -376,11 +418,6 @@ class SonoraViewModel(
 
     fun setAlbumGridColumns(cols: Int) {
         viewModelScope.launch { preferences.setAlbumGridColumns(cols) }
-    }
-
-    fun setVisualizerMode(mode: VisualizerMode) {
-        visualizerManager.setMode(mode)
-        viewModelScope.launch { preferences.setVisualizerMode(mode) }
     }
 
     fun setGapless(enabled: Boolean) {
@@ -481,10 +518,5 @@ class SonoraViewModel(
 
     fun clearScanMessage() {
         _lastScanMessage.value = null
-    }
-
-    override fun onCleared() {
-        visualizerManager.release()
-        super.onCleared()
     }
 }

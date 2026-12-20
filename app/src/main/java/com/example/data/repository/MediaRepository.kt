@@ -83,7 +83,8 @@ class MediaRepository(private val database: SonoraDatabase) {
                     itemCount = group.size,
                     totalSizeBytes = group.sumOf { it.sizeBytes },
                     audioCount = group.count { it.kind == MediaKind.AUDIO },
-                    videoCount = group.count { it.kind == MediaKind.VIDEO }
+                    videoCount = group.count { it.kind == MediaKind.VIDEO },
+                    latestModifiedSec = group.maxOfOrNull { it.dateModifiedSec } ?: 0L
                 )
             }
             .sortedBy { it.name.lowercase() }
@@ -225,7 +226,8 @@ class MediaRepository(private val database: SonoraDatabase) {
             isFavorite = isFavorite,
             playCount = playCount,
             lastPositionMs = lastPositionMs,
-            lastPlayedAt = lastPlayedAt
+            lastPlayedAt = lastPlayedAt,
+            dateModifiedSec = dateModifiedSec
         )
     }
 }

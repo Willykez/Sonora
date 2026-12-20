@@ -226,14 +226,14 @@ fun SonoraMiniPlayer(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color.White),
+                            .background(colors.textPrimary),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color(0xFF0E0F17),
-                            modifier = Modifier.size(24.dp)
+                            tint = colors.background,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -277,17 +277,17 @@ fun SonoraBottomNavigationBar(
     val colors = SonoraTheme.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = colors.background.copy(alpha = 0.96f),
-        tonalElevation = 0.dp
+        color = colors.surface.copy(alpha = 0.97f),
+        tonalElevation = 2.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.5f))
+            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.55f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .height(62.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(66.dp)
+                    .padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -304,12 +304,22 @@ fun SonoraBottomNavigationBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                            contentDescription = tab.label,
-                            tint = tint,
-                            modifier = Modifier.size(23.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent
+                                )
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = tab.label,

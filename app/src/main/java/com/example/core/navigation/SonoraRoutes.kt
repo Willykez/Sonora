@@ -15,5 +15,4 @@ object SonoraRoutes {
     const val HISTORY = "history"
     const val DUPLICATES = "duplicates"
     const val PLAYLISTS = "playlists"
-    const val VISUALIZER = "visualizer"
 }

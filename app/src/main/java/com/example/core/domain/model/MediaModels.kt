@@ -21,6 +21,52 @@ enum class SortOrder(val label: String) {
     DURATION("Duration")
 }
 
+enum class MusicLibraryTab(val label: String) {
+    SONGS("Songs"),
+    PLAYLISTS("Playlists"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    MIXES("Mixes")
+}
+
+enum class MusicSortCategory(val label: String) {
+    NAME("A–Z"),
+    ARTIST("Artist"),
+    ALBUM("Album"),
+    DATE_ADDED("Date Added"),
+    DURATION("Duration"),
+    FILE_SIZE("File Size"),
+    MOST_PLAYED("Most Played"),
+    FILE_FORMAT("Format")
+}
+
+enum class VideoFilterCategory(val label: String) {
+    ALL("All Videos"),
+    SERIES("Series / Episodes"),
+    MOVIES("Movies"),
+    AUDIOBOOKS("Audiobooks"),
+    DOWNLOADED("Downloaded")
+}
+
+enum class VideoSortCategory(val label: String) {
+    NAME("A–Z"),
+    DATE_ADDED("Date Added"),
+    DURATION("Duration"),
+    FILE_SIZE("File Size"),
+    RESOLUTION("Resolution"),
+    FOLDER("Folder"),
+    RECENTLY_WATCHED("Recently Watched")
+}
+
+enum class FolderSortCategory(val label: String) {
+    NAME("Name"),
+    TOTAL_SIZE("Size"),
+    ITEM_COUNT("Items"),
+    DATE_MODIFIED("Date Modified"),
+    AUDIO_COUNT("Audio Count"),
+    VIDEO_COUNT("Video Count")
+}
+
 enum class RepeatModeState {
     OFF,
     ALL,
@@ -66,7 +112,8 @@ data class MediaItemModel(
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val lastPositionMs: Long = 0L,
-    val lastPlayedAt: Long = 0L
+    val lastPlayedAt: Long = 0L,
+    val dateModifiedSec: Long = 0L
 )
 
 data class AlbumSummary(
@@ -91,7 +138,8 @@ data class FolderSummary(
     val itemCount: Int,
     val totalSizeBytes: Long,
     val audioCount: Int,
-    val videoCount: Int
+    val videoCount: Int,
+    val latestModifiedSec: Long = 0L
 )
 
 data class PlaylistSummary(

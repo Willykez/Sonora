@@ -250,7 +250,7 @@ fun LandscapeVideoPlayerScreen(
                             Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "Exit fullscreen", tint = Color.White)
                         }
                         Text(
-                            text = video?.title ?: "Beautiful landscape",
+                            text = video?.let { Formatters.cleanVideoTitle(it.title.ifBlank { it.displayName }) } ?: "No video loaded",
                             style = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -273,9 +273,6 @@ fun LandscapeVideoPlayerScreen(
                                     .clickable { onStateChange { it.copy(subtitlesEnabled = !it.subtitlesEnabled) } }
                                     .padding(horizontal = 10.dp, vertical = 12.dp)
                             )
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
                         }
                     }
                 }

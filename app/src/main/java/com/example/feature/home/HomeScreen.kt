@@ -30,12 +30,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.core.common.Formatters
+import com.example.core.designsystem.components.AudioQualityBadge
 import com.example.core.designsystem.components.SonoraArtwork
 import com.example.core.designsystem.theme.SonoraTheme
 import com.example.core.domain.model.HomeSectionConfig
 import com.example.core.domain.model.HomeSectionId
 import com.example.core.domain.model.MediaItemModel
+import com.example.core.domain.model.MediaKind
 import com.example.core.domain.model.PlaylistSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,6 +48,12 @@ fun HomeScreen(
     audioCount: Int,
     videoCount: Int,
     totalSizeBytes: Long,
+    deviceUsedBytes: Long,
+    deviceTotalBytes: Long,
+    activeAudioTrack: MediaItemModel?,
+    activeAudioPositionMs: Long,
+    activeAudioDurationMs: Long,
+    isAudioPlaying: Boolean,
     continueListening: List<MediaItemModel>,
     continueWatching: List<MediaItemModel>,
     recentlyPlayed: List<MediaItemModel>,
@@ -57,11 +66,11 @@ fun HomeScreen(
     onOpenMusic: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenNowPlaying: () -> Unit,
-    onOpenVisualizer: () -> Unit,
     onOpenFolders: () -> Unit,
     onOpenPlaylists: () -> Unit,
     onOpenSearch: () -> Unit,
     onScanLibrary: () -> Unit,
+    onToggleAudioPlayPause: () -> Unit,
     onItemClick: (MediaItemModel) -> Unit,
     onPlaylistClick: (Long) -> Unit,
     onSaveHomeLayout: (List<HomeSectionConfig>) -> Unit,
@@ -75,39 +84,80 @@ fun HomeScreen(
         homeLayout.filter { it.visible }
     }
 
+    val resumeTrack = activeAudioTrack ?: continueListening.firstOrNull()
+    val resumePosMs = if (activeAudioTrack != null && resumeTrack?.id == activeAudioTrack.id) {
+        activeAudioPositionMs
+    } else resumeTrack?.lastPositionMs ?: 0L
+    val resumeDurMs = if (activeAudioTrack != null && resumeTrack?.id == activeAudioTrack.id) {
+        activeAudioDurationMs.coerceAtLeast(resumeTrack.durationMs)
+    } else resumeTrack?.durationMs ?: 0L
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 152.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 164.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        // Header: App icon + SONORA + live status dot | Grid-add, Search, Refresh
         item(key = "home_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "SONORA",
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            color = colors.textPrimary,
-                            letterSpacing = 2.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "100% Offline · Unified Media Engine",
-                        style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "SONORA logo",
+                            tint = colors.accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "SONORA",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.6.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.success)
+                            )
+                            Text(
+                                text = "100% Offline · Unified Media Engine",
+                                style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     IconButton(onClick = { showCustomizeSheet = true }, modifier = Modifier.testTag("home_customize")) {
                         Icon(Icons.Rounded.DashboardCustomize, contentDescription = "Customize Home", tint = colors.textPrimary)
                     }
@@ -132,36 +182,46 @@ fun HomeScreen(
                         audioCount = audioCount,
                         videoCount = videoCount,
                         favoritesCount = favorites.size,
-                        totalSizeBytes = totalSizeBytes,
+                        totalLibraryBytes = totalSizeBytes,
+                        deviceUsedBytes = deviceUsedBytes,
+                        deviceTotalBytes = deviceTotalBytes,
                         isScanning = isScanning
                     )
                 }
 
                 HomeSectionId.QUICK_ACCESS -> {
                     QuickAccessSection(
+                        onSeeAll = { showCustomizeSheet = true },
                         onOpenMusic = onOpenMusic,
                         onOpenVideo = onOpenVideo,
                         onOpenNowPlaying = onOpenNowPlaying,
-                        onOpenVisualizer = onOpenVisualizer,
                         onOpenFolders = onOpenFolders,
                         onOpenSearch = onOpenSearch
                     )
                 }
 
                 HomeSectionId.CONTINUE_LISTENING -> {
-                    if (continueListening.isNotEmpty()) {
-                        MediaHorizontalSection(
-                            title = "Continue Listening",
-                            items = continueListening,
-                            onItemClick = onItemClick
+                    if (resumeTrack != null) {
+                        ContinueListeningCard(
+                            track = resumeTrack,
+                            positionMs = resumePosMs,
+                            durationMs = resumeDurMs,
+                            isPlaying = isAudioPlaying && activeAudioTrack?.id == resumeTrack.id,
+                            onPlayPause = {
+                                if (activeAudioTrack?.id == resumeTrack.id) onToggleAudioPlayPause()
+                                else onItemClick(resumeTrack)
+                            },
+                            onOpen = {
+                                if (activeAudioTrack?.id == resumeTrack.id) onOpenNowPlaying()
+                                else onItemClick(resumeTrack)
+                            }
                         )
                     }
                 }
 
                 HomeSectionId.CONTINUE_WATCHING -> {
                     if (continueWatching.isNotEmpty()) {
-                        MediaHorizontalSection(
-                            title = "Continue Watching",
+                        ContinueWatchingCarousel(
                             items = continueWatching,
                             onItemClick = onItemClick
                         )
@@ -232,7 +292,7 @@ fun HomeScreen(
         CustomizeHomeSheet(
             layout = homeLayout,
             onDismiss = { showCustomizeSheet = false },
-            onSave = { updated -> onSaveHomeLayout(updated) },
+            onSave = onSaveHomeLayout,
             onReset = {
                 onResetHomeLayout()
                 showCustomizeSheet = false
@@ -246,25 +306,36 @@ private fun StorageOverviewCard(
     audioCount: Int,
     videoCount: Int,
     favoritesCount: Int,
-    totalSizeBytes: Long,
+    totalLibraryBytes: Long,
+    deviceUsedBytes: Long,
+    deviceTotalBytes: Long,
     isScanning: Boolean
 ) {
     val colors = SonoraTheme.colors
+    val shownUsedBytes = if (totalLibraryBytes > 0L) totalLibraryBytes else deviceUsedBytes
+    val usageFraction = if (deviceTotalBytes > 0L) {
+        (deviceUsedBytes.toFloat() / deviceTotalBytes.toFloat()).coerceIn(0.04f, 1f)
+    } else 0f
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         color = colors.surface,
-        border = BorderStroke(0.75.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.28f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.horizontalGradient(
-                        listOf(colors.accent.copy(alpha = 0.14f), colors.accentBlue.copy(alpha = 0.08f), Color.Transparent)
+                    Brush.linearGradient(
+                        listOf(
+                            colors.accent.copy(alpha = 0.14f),
+                            colors.accentBlue.copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
                     )
                 )
-                .padding(18.dp)
+                .padding(16.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -272,25 +343,57 @@ private fun StorageOverviewCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Local Library", style = MaterialTheme.typography.titleMedium.copy(color = colors.textPrimary))
-                    Surface(shape = RoundedCornerShape(999.dp), color = colors.elevated) {
-                        Text(
-                            text = Formatters.formatFileSize(totalSizeBytes),
-                            style = MaterialTheme.typography.labelSmall.copy(color = colors.accent),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    Text(
+                        text = "Local Library",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
                         )
+                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${Formatters.formatFileSize(shownUsedBytes)} Used",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = colors.textSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(116.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.elevated)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(usageFraction)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(colors.accent, colors.accentBlue))
+                                    )
+                            )
+                        }
                     }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    StatBlock("Audio", audioCount.toString(), Icons.Rounded.MusicNote, colors.accent)
-                    StatBlock("Videos", videoCount.toString(), Icons.Rounded.Slideshow, colors.accentBlue)
-                    StatBlock("Favorites", favoritesCount.toString(), Icons.Rounded.Favorite, colors.error)
+                    StatTile("Audio", audioCount.toString(), Icons.Rounded.MusicNote, colors.accent, Modifier.weight(1f))
+                    StatTile("Videos", videoCount.toString(), Icons.Rounded.Slideshow, colors.accentBlue, Modifier.weight(1f))
+                    StatTile("Favorites", favoritesCount.toString(), Icons.Rounded.Favorite, colors.error, Modifier.weight(1f))
                 }
                 if (isScanning) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = colors.accent,
+                        trackColor = colors.elevated
+                    )
                 }
             }
         }
@@ -298,28 +401,332 @@ private fun StorageOverviewCard(
 }
 
 @Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    val colors = SonoraTheme.colors
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface.copy(alpha = 0.85f),
+        border = BorderStroke(0.6.dp, colors.outline.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+            }
+            Column {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colors.textSecondary,
+                        fontSize = 10.sp
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickAccessSection(
+    onSeeAll: () -> Unit,
     onOpenMusic: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenNowPlaying: () -> Unit,
-    onOpenVisualizer: () -> Unit,
     onOpenFolders: () -> Unit,
     onOpenSearch: () -> Unit
 ) {
     val colors = SonoraTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Quick Access", style = MaterialTheme.typography.titleMedium.copy(color = colors.textPrimary))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Quick Access",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+            Text(
+                text = "See All",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    color = colors.accent,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onSeeAll)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("home_quick_access_see_all")
+            )
+        }
+        // Clean 5-tile grid: Music, Video, Player, Folders, Search (NO Visualizer tile)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickTile("Music", Icons.Rounded.Album, colors.accent, Modifier.weight(1f), onOpenMusic)
-            QuickTile("Video", Icons.Rounded.Movie, colors.accentBlue, Modifier.weight(1f), onOpenVideo)
+            QuickTile("Music", Icons.Rounded.Album, colors.accent, Modifier.weight(1f), "qa_music", onOpenMusic)
+            QuickTile("Video", Icons.Rounded.Movie, colors.accentBlue, Modifier.weight(1f), "qa_video", onOpenVideo)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickTile("Visualizer", Icons.Rounded.GraphicEq, Color(0xFF4ADE80), Modifier.weight(1f), onOpenVisualizer)
-            QuickTile("Player", Icons.Rounded.PlayCircle, Color(0xFFF59E0B), Modifier.weight(1f), onOpenNowPlaying)
+            QuickTile("Player", Icons.Rounded.PlayCircle, colors.badgeGold, Modifier.weight(1f), "qa_player", onOpenNowPlaying)
+            QuickTile("Folders", Icons.Rounded.FolderOpen, colors.accentBlue, Modifier.weight(1f), "qa_folders", onOpenFolders)
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickTile("Folders", Icons.Rounded.FolderOpen, colors.accentBlue, Modifier.weight(1f), onOpenFolders)
-            QuickTile("Search", Icons.Rounded.Search, colors.accent, Modifier.weight(1f), onOpenSearch)
+        QuickTile("Search Library", Icons.Rounded.Search, colors.accent, Modifier.fillMaxWidth(), "qa_search", onOpenSearch)
+    }
+}
+
+@Composable
+private fun ContinueListeningCard(
+    track: MediaItemModel,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    onPlayPause: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val colors = SonoraTheme.colors
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val frac = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Continue Listening",
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(onClick = onOpen)
+                .testTag("home_continue_listening_card"),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface,
+            border = BorderStroke(0.75.dp, colors.outline.copy(alpha = 0.7f)),
+            shadowElevation = 2.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                SonoraArtwork(
+                    model = track.artworkUri,
+                    contentDescription = track.album,
+                    downsamplePx = 224,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.size(82.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = Formatters.formatSmartTitle(track.title),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${track.album} · ${track.artist}",
+                        style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    AudioQualityBadge(
+                        label = Formatters.formatCodecSampleRate(track.mimeType, track.sampleRate)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = colors.accent,
+                        trackColor = colors.elevated
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = Formatters.formatDuration(positionMs),
+                            style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary, fontSize = 10.sp)
+                        )
+                        Text(
+                            text = Formatters.formatDuration(durationMs),
+                            style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary, fontSize = 10.sp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier.testTag("home_continue_listening_play_pause")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(colors.elevated),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Resume",
+                            tint = colors.accent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingCarousel(
+    items: List<MediaItemModel>,
+    onItemClick: (MediaItemModel) -> Unit
+) {
+    val colors = SonoraTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Continue Watching",
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(
+                items = items.take(12),
+                key = { "watch_${it.id}" },
+                contentType = { "continue_watch_card" }
+            ) { video ->
+                val watchFrac = if (video.durationMs > 0L && video.lastPositionMs > 0L) {
+                    (video.lastPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val cleanedTitle = remember(video.title, video.displayName) {
+                    Formatters.cleanVideoTitle(video.title.ifBlank { video.displayName })
+                }
+
+                Column(
+                    modifier = Modifier
+                        .width(172.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onItemClick(video) }
+                        .semantics { contentDescription = "Resume $cleanedTitle" }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                    ) {
+                        SonoraArtwork(
+                            model = video.artworkUri,
+                            contentDescription = null,
+                            downsamplePx = 320,
+                            cornerRadius = 14.dp,
+                            fallbackRes = R.drawable.sonora_video_poster_1797774662181,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .align(Alignment.Center)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.52f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play video",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        if (video.durationMs > 0L) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 6.dp, bottom = if (watchFrac > 0f) 9.dp else 6.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.Black.copy(alpha = 0.72f)
+                            ) {
+                                Text(
+                                    text = Formatters.formatDuration(video.durationMs),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontSize = 10.sp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (watchFrac > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.3f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(watchFrac)
+                                        .background(colors.accent)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = cleanedTitle,
+                        color = colors.textPrimary,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = video.folderName,
+                        color = colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -332,30 +739,41 @@ private fun MediaHorizontalSection(
 ) {
     val colors = SonoraTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium.copy(color = colors.textPrimary))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(
                 items = items.take(15),
                 key = { "${title}_${it.id}" },
                 contentType = { "media_card" }
             ) { item ->
+                val shownTitle = remember(item.title, item.displayName, item.kind) {
+                    if (item.kind == MediaKind.VIDEO) Formatters.cleanVideoTitle(item.title.ifBlank { item.displayName })
+                    else Formatters.formatSmartTitle(item.title)
+                }
                 Column(
                     modifier = Modifier
                         .width(126.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { onItemClick(item) }
-                        .semantics { contentDescription = "${item.title} by ${item.artist}" }
+                        .semantics { contentDescription = "$shownTitle by ${item.artist}" }
                 ) {
                     SonoraArtwork(
                         model = item.artworkUri,
                         contentDescription = null,
                         downsamplePx = 256,
+                        fallbackRes = if (item.kind == MediaKind.VIDEO) R.drawable.sonora_video_poster_1797774662181 else R.drawable.sonora_ambient_art_1797774646560,
                         modifier = Modifier.size(126.dp),
                         cornerRadius = 14.dp
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        item.title,
+                        shownTitle,
                         color = colors.textPrimary,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
@@ -387,7 +805,13 @@ private fun RecentPlaylistsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Recent Playlists", style = MaterialTheme.typography.titleMedium.copy(color = colors.textPrimary))
+            Text(
+                "Recent Playlists",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            )
             TextButton(onClick = onOpenPlaylists, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Manage", color = colors.accent)
             }
@@ -601,22 +1025,14 @@ private fun CustomizeHomeSheet(
                     .height(50.dp)
                     .testTag("home_customize_save"),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color(0xFF140D2A))
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
             ) {
                 Text("Save Layout", fontWeight = FontWeight.Bold)
             }
         }
-    }
-}
-
-@Composable
-private fun StatBlock(label: String, value: String, icon: ImageVector, tint: Color) {
-    val colors = SonoraTheme.colors
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.titleLarge.copy(color = colors.textPrimary, fontWeight = FontWeight.Bold))
-        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary))
     }
 }
 
@@ -626,29 +1042,42 @@ private fun QuickTile(
     icon: ImageVector,
     tint: Color,
     modifier: Modifier = Modifier,
+    testTag: String,
     onClick: () -> Unit
 ) {
     val colors = SonoraTheme.colors
     Surface(
         modifier = modifier
-            .heightIn(min = 60.dp)
+            .heightIn(min = 58.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .testTag(testTag),
         shape = RoundedCornerShape(18.dp),
         color = colors.surface,
-        border = BorderStroke(0.75.dp, colors.outline)
+        border = BorderStroke(0.75.dp, colors.outline.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+            }
             Text(
                 title,
-                style = MaterialTheme.typography.titleSmall.copy(color = colors.textPrimary),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

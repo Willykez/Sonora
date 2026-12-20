@@ -60,7 +60,6 @@ import com.example.feature.playlists.PlaylistsScreen
 import com.example.feature.search.SearchScreen
 import com.example.feature.settings.SettingsScreen
 import com.example.feature.video.VideoLibraryScreen
-import com.example.feature.visualizer.VisualizerScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -113,8 +112,9 @@ class MainActivity : ComponentActivity() {
             val historyEntries by vm.historyEntries.collectAsStateWithLifecycle()
             val duplicateGroups by vm.duplicateGroups.collectAsStateWithLifecycle()
             val isDetectingDuplicates by vm.isDetectingDuplicates.collectAsStateWithLifecycle()
-            val visualizerState by vm.visualizerState.collectAsStateWithLifecycle()
             val diagnostics by vm.diagnostics.collectAsStateWithLifecycle()
+            val deviceStorage by vm.deviceStorageStats.collectAsStateWithLifecycle()
+            val allMediaItems by vm.allMediaItems.collectAsStateWithLifecycle()
             val continueListening by vm.continueListening.collectAsStateWithLifecycle()
             val continueWatching by vm.continueWatching.collectAsStateWithLifecycle()
             val recentlyAdded by vm.recentlyAdded.collectAsStateWithLifecycle()
@@ -271,6 +271,12 @@ class MainActivity : ComponentActivity() {
                                     audioCount = audioCount,
                                     videoCount = videoCount,
                                     totalSizeBytes = totalSizeBytes,
+                                    deviceUsedBytes = deviceStorage.first,
+                                    deviceTotalBytes = deviceStorage.second,
+                                    activeAudioTrack = audioState.currentTrack,
+                                    activeAudioPositionMs = audioState.positionMs,
+                                    activeAudioDurationMs = audioState.durationMs,
+                                    isAudioPlaying = audioState.isPlaying,
                                     continueListening = continueListening,
                                     continueWatching = continueWatching,
                                     recentlyPlayed = recentlyPlayed,
@@ -283,11 +289,11 @@ class MainActivity : ComponentActivity() {
                                     onOpenMusic = { navController.navigate(SonoraRoutes.MUSIC) { launchSingleTop = true } },
                                     onOpenVideo = { navController.navigate(SonoraRoutes.VIDEO) { launchSingleTop = true } },
                                     onOpenNowPlaying = { navController.navigate(SonoraRoutes.NOW_PLAYING) },
-                                    onOpenVisualizer = { navController.navigate(SonoraRoutes.VISUALIZER) },
                                     onOpenFolders = { navController.navigate(SonoraRoutes.FOLDERS) { launchSingleTop = true } },
                                     onOpenPlaylists = { navController.navigate(SonoraRoutes.PLAYLISTS) },
                                     onOpenSearch = { navController.navigate(SonoraRoutes.SEARCH) },
                                     onScanLibrary = { vm.scanDeviceMedia() },
+                                    onToggleAudioPlayPause = vm.playbackController::toggleAudioPlayPause,
                                     onItemClick = { item ->
                                         if (item.kind == MediaKind.VIDEO) {
                                             vm.playbackController.selectVideo(item)
@@ -328,8 +334,16 @@ class MainActivity : ComponentActivity() {
                                         vm.playAlbum(album)
                                         navController.navigate(SonoraRoutes.NOW_PLAYING)
                                     },
-                                    onSongClick = { song ->
-                                        vm.playTrack(song)
+                                    onSongClick = { song, queue ->
+                                        vm.playTrack(song, queue)
+                                        navController.navigate(SonoraRoutes.NOW_PLAYING)
+                                    },
+                                    onPlayNext = vm::playNext,
+                                    onAddToQueue = vm::addToQueue,
+                                    onToggleFavorite = vm::toggleFavorite,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onPlayPlaylist = { playlistId ->
+                                        vm.playPlaylist(playlistId)
                                         navController.navigate(SonoraRoutes.NOW_PLAYING)
                                     },
                                     onOpenPlayer = { navController.navigate(SonoraRoutes.NOW_PLAYING) },
@@ -352,7 +366,10 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(SonoraRoutes.PORTRAIT_VIDEO)
                                     },
                                     onOpenPortraitDemo = { navController.navigate(SonoraRoutes.PORTRAIT_VIDEO) },
-                                    onOpenLandscapeDemo = { navController.navigate(SonoraRoutes.LANDSCAPE_VIDEO) },
+                                    onOpenLandscapeDemo = { targetVideo ->
+                                        targetVideo?.let { vm.playbackController.selectVideo(it) }
+                                        navController.navigate(SonoraRoutes.LANDSCAPE_VIDEO)
+                                    },
                                     onPickVideoFile = { openFileLauncher.launch(arrayOf("video/*")) },
                                     onRequestPermission = {
                                         permissionLauncher.launch(MediaPermissions.requiredMediaPermissions())
@@ -364,7 +381,10 @@ class MainActivity : ComponentActivity() {
                             composable(SonoraRoutes.FOLDERS) {
                                 FoldersScreen(
                                     folders = folders,
+                                    allMediaItems = allMediaItems,
                                     safTreeCount = settings.safTreeUris.size,
+                                    deviceUsedBytes = deviceStorage.first,
+                                    deviceTotalBytes = deviceStorage.second,
                                     onAddSafFolder = { safFolderLauncher.launch(null) },
                                     onOpenSingleFile = { openFileLauncher.launch(arrayOf("audio/*", "video/*")) },
                                     onScanLibrary = vm::scanDeviceMedia,
@@ -374,7 +394,19 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenHistory = { navController.navigate(SonoraRoutes.HISTORY) },
                                     onOpenPlaylists = { navController.navigate(SonoraRoutes.PLAYLISTS) },
-                                    onExcludeFolder = vm::excludeFolder
+                                    onExcludeFolder = vm::excludeFolder,
+                                    onPlayAudioInFolder = { track, folderQueue ->
+                                        vm.playTrack(track, folderQueue)
+                                        navController.navigate(SonoraRoutes.NOW_PLAYING)
+                                    },
+                                    onPlayAllInFolder = { folderAudio, shuffle ->
+                                        vm.playAllInFolder(folderAudio, shuffle)
+                                        navController.navigate(SonoraRoutes.NOW_PLAYING)
+                                    },
+                                    onPlayVideo = { video ->
+                                        vm.playbackController.selectVideo(video)
+                                        navController.navigate(SonoraRoutes.PORTRAIT_VIDEO)
+                                    }
                                 )
                             }
 
@@ -444,7 +476,6 @@ class MainActivity : ComponentActivity() {
                                     onDynamicAccentChange = vm::setDynamicAccent,
                                     onAccentPresetChange = vm::setAccentPreset,
                                     onGridColumnsChange = vm::setAlbumGridColumns,
-                                    onVisualizerModeChange = vm::setVisualizerMode,
                                     onGaplessChange = vm::setGapless,
                                     onCrossfadeChange = vm::setCrossfade,
                                     onReplayGainChange = vm::setReplayGainMode,
@@ -495,17 +526,16 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 NowPlayingScreen(
                                     state = audioState,
+                                    lyricsState = lyricsState,
                                     onBack = { navController.popBackStack() },
                                     onTogglePlayPause = vm.playbackController::toggleAudioPlayPause,
                                     onNext = vm.playbackController::skipNext,
                                     onPrevious = vm.playbackController::skipPrevious,
                                     onSeekTo = vm.playbackController::seekAudioTo,
                                     onSeekBy = vm.playbackController::seekAudioBy,
-                                    onVolumeChange = vm.playbackController::setAudioVolume,
                                     onToggleShuffle = vm.playbackController::toggleShuffle,
                                     onCycleRepeat = vm.playbackController::cycleRepeatMode,
                                     onToggleFavorite = vm::toggleFavorite,
-                                    onSetSleepTimer = vm.playbackController::setSleepTimer,
                                     onSelectQueueItem = vm.playbackController::selectQueueIndex,
                                     onMoveQueueItem = vm.playbackController::moveQueueItem,
                                     onRemoveQueueItem = vm.playbackController::removeQueueItemAt,
@@ -513,23 +543,7 @@ class MainActivity : ComponentActivity() {
                                     onSaveQueueAsPlaylist = vm::saveQueueAsPlaylist,
                                     onOpenLyrics = { navController.navigate(SonoraRoutes.LYRICS) },
                                     onOpenEqualizer = { navController.navigate(SonoraRoutes.EQUALIZER) },
-                                    onOpenSearch = { navController.navigate(SonoraRoutes.SEARCH) },
-                                    visualizerState = visualizerState,
-                                    onOpenVisualizer = { navController.navigate(SonoraRoutes.VISUALIZER) },
-                                    onVisualizerSurfaceVisible = vm.visualizerManager::setSurfaceVisible
-                                )
-                            }
-
-                            composable(SonoraRoutes.VISUALIZER) {
-                                VisualizerScreen(
-                                    audioState = audioState,
-                                    visualizerState = visualizerState,
-                                    onModeSelect = vm::setVisualizerMode,
-                                    onSurfaceVisibilityChange = vm.visualizerManager::setSurfaceVisible,
-                                    onBack = { navController.popBackStack() },
-                                    onTogglePlayPause = vm.playbackController::toggleAudioPlayPause,
-                                    onPrevious = vm.playbackController::skipPrevious,
-                                    onNext = vm.playbackController::skipNext
+                                    onOpenSearch = { navController.navigate(SonoraRoutes.SEARCH) }
                                 )
                             }
 
@@ -573,13 +587,17 @@ class MainActivity : ComponentActivity() {
                                         vm.playbackController.restoreMusicAfterVideo()
                                         navController.popBackStack()
                                     },
+                                    onEnterPip = { enterVideoPip() },
                                     onOpenLandscape = { navController.navigate(SonoraRoutes.LANDSCAPE_VIDEO) },
                                     onImportSubtitle = { subtitleFileLauncher.launch(arrayOf("*/*")) },
                                     onAttachSurface = vm.playbackController::attachVideoSurface,
                                     onDetachSurface = vm.playbackController::detachVideoSurface,
                                     onApplyAspectRatio = vm.playbackController::applyVideoAspectRatio,
                                     onTogglePlayPause = vm.playbackController::toggleVideoPlayPause,
-                                    onStepFrame = vm.playbackController::stepVideoFrame,
+                                    onSeekTo = vm.playbackController::seekVideoTo,
+                                    onSeekBy = vm.playbackController::seekVideoBy,
+                                    onPreviousVideo = { vm.skipVideoBy(-1) },
+                                    onNextVideo = { vm.skipVideoBy(1) },
                                     onStateChange = vm.playbackController::updateVideoState,
                                     onSaveSubtitleStyle = vm::setSubtitleStyle
                                 )

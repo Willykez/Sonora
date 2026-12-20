@@ -18,7 +18,6 @@ import com.example.core.domain.model.HomeSectionId
 import com.example.core.domain.model.RepeatModeState
 import com.example.core.domain.model.ReplayGainMode
 import com.example.core.domain.model.SubtitleColorOption
-import com.example.core.domain.model.VisualizerMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -41,7 +40,6 @@ data class SonoraSettings(
     val dynamicArtworkAccent: Boolean = true,
     val accentPreset: AccentPreset = AccentPreset.VIOLET,
     val albumGridColumns: Int = 3,
-    val visualizerMode: VisualizerMode = VisualizerMode.BARS,
     val gaplessPlayback: Boolean = true,
     val crossfadeSeconds: Int = 0,
     val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
@@ -67,7 +65,6 @@ class SonoraPreferences(private val context: Context) {
         val DYNAMIC_ACCENT = booleanPreferencesKey("dynamic_accent")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val ALBUM_GRID_COLUMNS = intPreferencesKey("album_grid_columns")
-        val VISUALIZER_MODE = stringPreferencesKey("visualizer_mode")
         val GAPLESS = booleanPreferencesKey("gapless_playback")
         val CROSSFADE_SEC = intPreferencesKey("crossfade_seconds")
         val REPLAY_GAIN_MODE = stringPreferencesKey("replay_gain_mode")
@@ -99,9 +96,6 @@ class SonoraPreferences(private val context: Context) {
         val accentPreset = prefs[Keys.ACCENT_PRESET]?.let {
             runCatching { AccentPreset.valueOf(it) }.getOrNull()
         } ?: AccentPreset.VIOLET
-        val visualizerMode = prefs[Keys.VISUALIZER_MODE]?.let {
-            runCatching { VisualizerMode.valueOf(it) }.getOrNull()
-        } ?: VisualizerMode.BARS
         val replayGain = prefs[Keys.REPLAY_GAIN_MODE]?.let {
             runCatching { ReplayGainMode.valueOf(it) }.getOrNull()
         } ?: ReplayGainMode.TRACK
@@ -123,7 +117,6 @@ class SonoraPreferences(private val context: Context) {
             dynamicArtworkAccent = prefs[Keys.DYNAMIC_ACCENT] ?: true,
             accentPreset = accentPreset,
             albumGridColumns = (prefs[Keys.ALBUM_GRID_COLUMNS] ?: 3).coerceIn(2, 4),
-            visualizerMode = visualizerMode,
             gaplessPlayback = prefs[Keys.GAPLESS] ?: true,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SEC] ?: 0).coerceIn(0, 12),
             replayGainMode = replayGain,
@@ -191,10 +184,6 @@ class SonoraPreferences(private val context: Context) {
 
     suspend fun setAlbumGridColumns(cols: Int) {
         context.sonoraDataStore.edit { it[Keys.ALBUM_GRID_COLUMNS] = cols.coerceIn(2, 4) }
-    }
-
-    suspend fun setVisualizerMode(mode: VisualizerMode) {
-        context.sonoraDataStore.edit { it[Keys.VISUALIZER_MODE] = mode.name }
     }
 
     suspend fun setGapless(enabled: Boolean) {

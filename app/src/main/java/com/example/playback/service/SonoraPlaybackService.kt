@@ -42,18 +42,15 @@ class SonoraPlaybackService : MediaSessionService() {
 
         val container = (application as? com.example.SonoraApplication)?.container
         val appEffects = container?.audioEffectsManager
-        val appVisualizer = container?.visualizerManager
         val exoPlayer = SonoraPlayerFactory.createAudioPlayer(this).apply {
             repeatMode = Player.REPEAT_MODE_OFF
             addListener(object : Player.Listener {
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     appEffects?.attachToSession(audioSessionId)
-                    appVisualizer?.attachToSession(audioSessionId)
                 }
             })
             if (audioSessionId != 0) {
                 appEffects?.attachToSession(audioSessionId)
-                appVisualizer?.attachToSession(audioSessionId)
             }
         }
 

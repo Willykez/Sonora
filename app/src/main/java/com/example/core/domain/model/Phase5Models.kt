@@ -2,26 +2,9 @@ package com.example.core.domain.model
 
 import androidx.compose.runtime.Immutable
 
-enum class VisualizerMode(val label: String) {
-    BARS("Bars"),
-    MIRRORED_WAVE("Mirrored Wave"),
-    RADIAL_RING("Radial Ring"),
-    MINIMAL_PULSE("Minimal Pulse")
-}
-
-@Immutable
-data class VisualizerState(
-    val bands: List<Float> = List(32) { 0f },
-    val peak: Float = 0f,
-    val mode: VisualizerMode = VisualizerMode.BARS,
-    val isActive: Boolean = false,
-    val usingHardwareApi: Boolean = false,
-    val sourceNote: String = "Reactive waveform"
-)
-
 enum class HomeSectionId(val title: String, val subtitle: String) {
     STORAGE_OVERVIEW("Storage Overview", "Library size, track, video & favorite totals"),
-    QUICK_ACCESS("Quick Access", "Shortcuts to Music, Video, Player & Visualizer"),
+    QUICK_ACCESS("Quick Access", "Shortcuts to Music, Video, Player & Folders"),
     CONTINUE_LISTENING("Continue Listening", "Resume in-progress local audio tracks"),
     CONTINUE_WATCHING("Continue Watching", "Resume local videos where you left off"),
     RECENTLY_PLAYED("Recently Played", "Latest tracks & videos from history"),
@@ -71,7 +54,6 @@ data class DeviceDiagnostics(
     val hasBassBoost: Boolean = false,
     val hasVirtualizer: Boolean = false,
     val hasLoudnessEnhancer: Boolean = false,
-    val hasHardwareVisualizer: Boolean = false,
     val audioDecodersSummary: String = "Unavailable",
     val videoDecodersSummary: String = "Unavailable",
     val artworkCacheBytes: Long = 0L,
