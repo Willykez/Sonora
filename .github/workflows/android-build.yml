@@ -54,13 +54,23 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS_VAL" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > app/release-keystore.jks
+            echo "$KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/app/release-keystore.jks"
+            # app/build.gradle.kts expects alias "upload" inside signingConfigs.release.
+            # Rename the alias only inside the temporary CI copy so the keypair and certificate stay identical.
+            if [ "$KEY_ALIAS_VAL" != "upload" ]; then
+              keytool -changealias \
+                -keystore "$GITHUB_WORKSPACE/app/release-keystore.jks" \
+                -storepass "$KEYSTORE_PASS" \
+                -keypass "$KEY_PASS" \
+                -alias "$KEY_ALIAS_VAL" \
+                -destalias "upload"
+            fi
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "mode=signed release" >> "$GITHUB_OUTPUT"
             echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/app/release-keystore.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=$KEY_ALIAS_VAL" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=upload" >> "$GITHUB_ENV"
             echo "::notice::Release signing secrets detected. Building signed release APK & AAB."
           else
             # Generate a temporary fallback keystore so release APK remains directly installable
