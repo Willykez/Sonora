@@ -35,5 +35,5 @@ Add all four repository secrets in **GitHub → Settings → Secrets and variabl
 
 1. `ANDROID_KEYSTORE_BASE64` — Base64-encoded `.jks` keystore file
 2. `ANDROID_KEYSTORE_PASSWORD` — Keystore store password
-3. `ANDROID_KEY_ALIAS` — Signing key alias (`upload`)
+3. `ANDROID_KEY_ALIAS` — Signing key alias (use `upload` to match the managed `signingConfigs.release` block in `app/build.gradle.kts`)
 4. `ANDROID_KEY_PASSWORD` — Signing key password
