@@ -34,8 +34,6 @@ import com.example.core.domain.model.LibraryCategory
 import com.example.core.domain.model.MediaItemModel
 import com.example.core.domain.model.MediaKind
 import com.example.feature.music.SonoraLibraryHeader
-import com.example.feature.music.SonoraUnifiedPillStrip
-import com.example.feature.music.UnifiedLibraryPill
 import java.util.Locale
 
 private enum class FolderFileSort(val label: String) {
@@ -352,19 +350,6 @@ fun FoldersScreen(
                 showSortButton = false,
                 onSearchClick = onSearchClick,
                 onSettingsClick = onOpenSettings
-            )
-            SonoraUnifiedPillStrip(
-                activePill = UnifiedLibraryPill.FOLDERS,
-                onPillSelected = { pill ->
-                    when (pill) {
-                        UnifiedLibraryPill.VIDEOS -> onOpenVideos()
-                        UnifiedLibraryPill.FOLDERS -> Unit
-                        UnifiedLibraryPill.SONGS -> onOpenMusicCategory(LibraryCategory.SONGS)
-                        UnifiedLibraryPill.PLAYLISTS -> onOpenMusicCategory(LibraryCategory.PLAYLISTS)
-                        UnifiedLibraryPill.ARTISTS -> onOpenMusicCategory(LibraryCategory.ARTISTS)
-                        UnifiedLibraryPill.ALBUMS -> onOpenMusicCategory(LibraryCategory.ALBUMS)
-                    }
-                }
             )
             Row(
                 modifier = Modifier

@@ -209,7 +209,9 @@ class SonoraViewModel(
         viewModelScope.launch {
             repository.deleteMediaRecord(item.id)
             _lastScanMessage.value = "Removed ${item.displayName} from index"
-            scanDuplicates()
+            // The library flows may not have refreshed yet, so exclude the removed item explicitly
+            val remaining = (audioItems.value + videoItems.value).filterNot { it.id == item.id }
+            _duplicateGroups.value = com.example.data.scanner.DuplicateDetector.detect(remaining)
         }
     }
 

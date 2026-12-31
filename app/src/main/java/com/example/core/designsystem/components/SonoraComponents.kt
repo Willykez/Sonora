@@ -341,7 +341,12 @@ fun SonoraBottomNavigationBar(
             ) {
                 SonoraBottomTabs.forEach { tab ->
                     val selected = currentRoute == tab.route
-                    val tint = if (selected) colors.accent else colors.textSecondary
+                    val tint by androidx.compose.animation.animateColorAsState(
+                        if (selected) colors.accent else colors.textSecondary, label = "tab_tint"
+                    )
+                    val pill by androidx.compose.animation.animateColorAsState(
+                        if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent, label = "tab_pill"
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -355,15 +360,13 @@ fun SonoraBottomNavigationBar(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent
-                                )
+                                .background(pill)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                contentDescription = tab.label,
+                                contentDescription = null,
                                 tint = tint,
                                 modifier = Modifier.size(22.dp)
                             )

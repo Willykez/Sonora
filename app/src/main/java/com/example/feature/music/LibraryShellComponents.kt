@@ -88,17 +88,6 @@ fun SonoraLibraryHeader(
                 )
             }
         }
-        IconButton(
-            onClick = onSettingsClick,
-            modifier = Modifier.testTag("library_header_settings")
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = "Settings",
-                tint = colors.textPrimary,
-                modifier = Modifier.size(23.dp)
-            )
-        }
     }
 }
 
@@ -117,59 +106,9 @@ fun SonoraUnifiedPillStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        item(key = UnifiedLibraryPill.VIDEOS.name) {
-            val selected = activePill == UnifiedLibraryPill.VIDEOS
-            Surface(
-                modifier = Modifier
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable { onPillSelected(UnifiedLibraryPill.VIDEOS) }
-                    .testTag(UnifiedLibraryPill.VIDEOS.tag),
-                shape = RoundedCornerShape(999.dp),
-                color = if (selected) activeBg else colors.surface.copy(alpha = 0.9f),
-                border = BorderStroke(
-                    0.75.dp,
-                    if (selected) Color.Transparent else colors.outline.copy(alpha = 0.45f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Slideshow,
-                        contentDescription = null,
-                        tint = if (selected) Color.White else colors.textPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = UnifiedLibraryPill.VIDEOS.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            color = if (selected) Color.White else colors.textPrimary,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            fontSize = 13.5.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        item(key = "pill_divider") {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 2.dp)
-                    .width(1.dp)
-                    .height(22.dp)
-                    .background(colors.outline.copy(alpha = 0.55f))
-            )
-        }
-
         val musicPills = listOf(
             UnifiedLibraryPill.SONGS,
             UnifiedLibraryPill.PLAYLISTS,
-            UnifiedLibraryPill.FOLDERS,
             UnifiedLibraryPill.ARTISTS,
             UnifiedLibraryPill.ALBUMS
         )

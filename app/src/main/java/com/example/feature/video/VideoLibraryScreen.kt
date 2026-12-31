@@ -30,8 +30,6 @@ import com.example.core.designsystem.theme.SonoraTheme
 import com.example.core.domain.model.LibraryCategory
 import com.example.core.domain.model.MediaItemModel
 import com.example.feature.music.SonoraLibraryHeader
-import com.example.feature.music.SonoraUnifiedPillStrip
-import com.example.feature.music.UnifiedLibraryPill
 
 @Composable
 fun VideoLibraryScreen(
@@ -72,19 +70,6 @@ fun VideoLibraryScreen(
             onSettingsClick = onOpenSettings
         )
 
-        SonoraUnifiedPillStrip(
-            activePill = UnifiedLibraryPill.VIDEOS,
-            onPillSelected = { pill ->
-                when (pill) {
-                    UnifiedLibraryPill.VIDEOS -> Unit
-                    UnifiedLibraryPill.FOLDERS -> onOpenFolders()
-                    UnifiedLibraryPill.SONGS -> onOpenMusicCategory(LibraryCategory.SONGS)
-                    UnifiedLibraryPill.PLAYLISTS -> onOpenMusicCategory(LibraryCategory.PLAYLISTS)
-                    UnifiedLibraryPill.ARTISTS -> onOpenMusicCategory(LibraryCategory.ARTISTS)
-                    UnifiedLibraryPill.ALBUMS -> onOpenMusicCategory(LibraryCategory.ALBUMS)
-                }
-            }
-        )
 
         // Sub-header: "$count videos" + folder toggle icon
         Row(

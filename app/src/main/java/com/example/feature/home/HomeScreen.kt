@@ -488,7 +488,7 @@ private fun QuickAccessSection(
                     .testTag("home_quick_access_see_all")
             )
         }
-        // Clean 5-tile grid: Music, Video, Player, Folders, Search (NO Visualizer tile)
+        // 4-tile grid: Music, Video, Player, Folders (NO Visualizer tile)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QuickTile("Music", Icons.Rounded.Album, colors.accent, Modifier.weight(1f), "qa_music", onOpenMusic)
             QuickTile("Video", Icons.Rounded.Movie, colors.accentBlue, Modifier.weight(1f), "qa_video", onOpenVideo)
@@ -497,7 +497,6 @@ private fun QuickAccessSection(
             QuickTile("Player", Icons.Rounded.PlayCircle, colors.badgeGold, Modifier.weight(1f), "qa_player", onOpenNowPlaying)
             QuickTile("Folders", Icons.Rounded.FolderOpen, colors.accentBlue, Modifier.weight(1f), "qa_folders", onOpenFolders)
         }
-        QuickTile("Search Library", Icons.Rounded.Search, colors.accent, Modifier.fillMaxWidth(), "qa_search", onOpenSearch)
     }
 }
 
