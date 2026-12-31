@@ -15,7 +15,16 @@ data class AmbientPalette(
     val midRight: Color = AmbientCyan,
     val bottom: Color = AmbientDeepBlue,
     val accent: Color = Color(0xFFA78BFA),
-    val lightAccent: Color = Color(0xFF7550D8)
+    val lightAccent: Color = Color(0xFF7550D8),
+    val playerSurface: Color = Color(0xFF171A24),
+    val onPlayerPrimary: Color = Color(0xFFF6F3FF),
+    val onPlayerSecondary: Color = Color(0xB3F6F3FF),
+    val playerAccentPill: Color = Color(0xFFF0F6BD),
+    val onPlayerAccentPill: Color = Color(0xFF1F2217),
+    val sheetSurface: Color = Color(0xFF282B26),
+    val sheetCardSurface: Color = Color(0xFF343731),
+    val miniPlayerBg: Color = Color(0xFF1E222A),
+    val onMiniPlayer: Color = Color(0xFFF6F3FF)
 )
 
 @Composable
@@ -41,7 +50,16 @@ fun rememberAmbientPalette(
                 midRight = extracted.darkVibrant,
                 bottom = extracted.dominant,
                 accent = extracted.darkAccent,
-                lightAccent = extracted.lightAccent
+                lightAccent = extracted.lightAccent,
+                playerSurface = extracted.playerSurface,
+                onPlayerPrimary = extracted.onPlayerPrimary,
+                onPlayerSecondary = extracted.onPlayerSecondary,
+                playerAccentPill = extracted.playerAccentPill,
+                onPlayerAccentPill = extracted.onPlayerAccentPill,
+                sheetSurface = extracted.sheetSurface,
+                sheetCardSurface = extracted.sheetCardSurface,
+                miniPlayerBg = extracted.miniPlayerBg,
+                onMiniPlayer = extracted.onMiniPlayer
             )
         }
     }

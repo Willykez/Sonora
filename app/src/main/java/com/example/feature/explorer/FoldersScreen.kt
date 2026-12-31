@@ -30,8 +30,12 @@ import com.example.core.designsystem.components.SonoraArtwork
 import com.example.core.designsystem.theme.SonoraTheme
 import com.example.core.domain.model.FolderSortCategory
 import com.example.core.domain.model.FolderSummary
+import com.example.core.domain.model.LibraryCategory
 import com.example.core.domain.model.MediaItemModel
 import com.example.core.domain.model.MediaKind
+import com.example.feature.music.SonoraLibraryHeader
+import com.example.feature.music.SonoraUnifiedPillStrip
+import com.example.feature.music.UnifiedLibraryPill
 import java.util.Locale
 
 private enum class FolderFileSort(val label: String) {
@@ -60,6 +64,10 @@ fun FoldersScreen(
     onPlayAudioInFolder: (MediaItemModel, List<MediaItemModel>) -> Unit,
     onPlayAllInFolder: (List<MediaItemModel>, Boolean) -> Unit,
     onPlayVideo: (MediaItemModel) -> Unit,
+    onSearchClick: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenVideos: () -> Unit = {},
+    onOpenMusicCategory: (LibraryCategory) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SonoraTheme.colors
@@ -339,10 +347,29 @@ fun FoldersScreen(
                 .background(colors.background)
                 .statusBarsPadding()
         ) {
+            SonoraLibraryHeader(
+                title = "SONORA",
+                showSortButton = false,
+                onSearchClick = onSearchClick,
+                onSettingsClick = onOpenSettings
+            )
+            SonoraUnifiedPillStrip(
+                activePill = UnifiedLibraryPill.FOLDERS,
+                onPillSelected = { pill ->
+                    when (pill) {
+                        UnifiedLibraryPill.VIDEOS -> onOpenVideos()
+                        UnifiedLibraryPill.FOLDERS -> Unit
+                        UnifiedLibraryPill.SONGS -> onOpenMusicCategory(LibraryCategory.SONGS)
+                        UnifiedLibraryPill.PLAYLISTS -> onOpenMusicCategory(LibraryCategory.PLAYLISTS)
+                        UnifiedLibraryPill.ARTISTS -> onOpenMusicCategory(LibraryCategory.ARTISTS)
+                        UnifiedLibraryPill.ALBUMS -> onOpenMusicCategory(LibraryCategory.ALBUMS)
+                    }
+                }
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(

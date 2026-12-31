@@ -18,6 +18,7 @@ import com.example.core.domain.model.HomeSectionId
 import com.example.core.domain.model.RepeatModeState
 import com.example.core.domain.model.ReplayGainMode
 import com.example.core.domain.model.SubtitleColorOption
+import com.example.core.domain.model.VisualizerStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -56,7 +57,10 @@ data class SonoraSettings(
     val homeLayout: List<HomeSectionConfig> = HomeSectionConfig.DEFAULT_LAYOUT,
     val searchHistory: List<String> = emptyList(),
     val lastAudioMediaId: Long = -1L,
-    val lastAudioPositionMs: Long = 0L
+    val lastAudioPositionMs: Long = 0L,
+    val visualizerEnabled: Boolean = true,
+    val visualizerStyle: VisualizerStyle = VisualizerStyle.HARMONY,
+    val sleepPlayLastToEnd: Boolean = true
 )
 
 class SonoraPreferences(private val context: Context) {
@@ -87,6 +91,9 @@ class SonoraPreferences(private val context: Context) {
         val QUEUE_SHUFFLE = booleanPreferencesKey("queue_shuffle")
         val QUEUE_REPEAT = stringPreferencesKey("queue_repeat")
         val QUEUE_SPEED = floatPreferencesKey("queue_speed")
+        val VISUALIZER_ENABLED = booleanPreferencesKey("visualizer_enabled")
+        val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val SLEEP_PLAY_LAST_TO_END = booleanPreferencesKey("sleep_play_last_to_end")
     }
 
     val settings: Flow<SonoraSettings> = context.sonoraDataStore.data.map { prefs ->
@@ -133,7 +140,12 @@ class SonoraPreferences(private val context: Context) {
             homeLayout = homeLayout,
             searchHistory = searchHistory,
             lastAudioMediaId = prefs[Keys.LAST_AUDIO_ID]?.toLongOrNull() ?: -1L,
-            lastAudioPositionMs = prefs[Keys.LAST_AUDIO_POS]?.toLongOrNull() ?: 0L
+            lastAudioPositionMs = prefs[Keys.LAST_AUDIO_POS]?.toLongOrNull() ?: 0L,
+            visualizerEnabled = prefs[Keys.VISUALIZER_ENABLED] ?: true,
+            visualizerStyle = prefs[Keys.VISUALIZER_STYLE]?.let {
+                runCatching { VisualizerStyle.valueOf(it) }.getOrNull()
+            } ?: VisualizerStyle.HARMONY,
+            sleepPlayLastToEnd = prefs[Keys.SLEEP_PLAY_LAST_TO_END] ?: true
         )
     }
 
@@ -280,6 +292,18 @@ class SonoraPreferences(private val context: Context) {
             it[Keys.LAST_AUDIO_ID] = mediaId.toString()
             it[Keys.LAST_AUDIO_POS] = positionMs.coerceAtLeast(0L).toString()
         }
+    }
+
+    suspend fun setVisualizerEnabled(enabled: Boolean) {
+        context.sonoraDataStore.edit { it[Keys.VISUALIZER_ENABLED] = enabled }
+    }
+
+    suspend fun setVisualizerStyle(style: VisualizerStyle) {
+        context.sonoraDataStore.edit { it[Keys.VISUALIZER_STYLE] = style.name }
+    }
+
+    suspend fun setSleepPlayLastToEnd(enabled: Boolean) {
+        context.sonoraDataStore.edit { it[Keys.SLEEP_PLAY_LAST_TO_END] = enabled }
     }
 
     private fun decodeHomeLayout(raw: String?): List<HomeSectionConfig> {

@@ -2,6 +2,8 @@ package com.example.playback.engine
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -80,7 +82,12 @@ class SonoraPlaybackController(
                     else if (current != null) PlaybackState.Ready(current.id)
                     else PlaybackState.Idle
                 }
-                Player.STATE_ENDED -> current?.let { PlaybackState.Ended(it.id) } ?: PlaybackState.Idle
+                Player.STATE_ENDED -> {
+                    if (audioCoordinator.consumePendingStopAfterTrack()) {
+                        mediaController?.pause()
+                    }
+                    current?.let { PlaybackState.Ended(it.id) } ?: PlaybackState.Idle
+                }
                 else -> PlaybackState.Idle
             }
             _audioState.update {
@@ -93,6 +100,21 @@ class SonoraPlaybackController(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val controller = mediaController ?: return
+            if (audioCoordinator.consumePendingStopAfterTrack()) {
+                controller.pause()
+                val prevTrack = queueManager.snapshot.value.currentItem
+                if (prevTrack != null) {
+                    audioCoordinator.checkpointProgress(prevTrack.id, 0L, prevTrack.durationMs, force = true)
+                }
+                _audioState.update {
+                    it.copy(
+                        sleepPendingStopAfterTrack = false,
+                        sleepTimerMinutes = null,
+                        sleepTimerRemainingSec = null
+                    )
+                }
+                return
+            }
             val index = controller.currentMediaItemIndex
             val snap = queueManager.selectIndex(index)
             val track = snap.currentItem ?: return
@@ -134,14 +156,50 @@ class SonoraPlaybackController(
         scope.launch {
             combine(
                 audioCoordinator.sleepTimerMinutes,
-                audioCoordinator.sleepTimerRemainingSec
-            ) { mins, rem -> mins to rem }
-                .collect { (mins, rem) ->
-                    _audioState.update {
-                        it.copy(sleepTimerMinutes = mins, sleepTimerRemainingSec = rem)
-                    }
+                audioCoordinator.sleepTimerRemainingSec,
+                audioCoordinator.sleepPlayLastToEnd,
+                audioCoordinator.sleepPendingStopAfterTrack
+            ) { mins, rem, playLast, pending ->
+                Quad(mins, rem, playLast, pending)
+            }.collect { (mins, rem, playLast, pending) ->
+                _audioState.update {
+                    it.copy(
+                        sleepTimerMinutes = mins,
+                        sleepTimerRemainingSec = rem,
+                        sleepPlayLastToEnd = playLast,
+                        sleepPendingStopAfterTrack = pending
+                    )
                 }
+            }
         }
+        refreshAudioOutputDeviceName()
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    fun refreshAudioOutputDeviceName() {
+        val deviceName = runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching "Phone speaker"
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val bluetooth = outputs.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
+            val wired = outputs.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+            }
+            when {
+                bluetooth != null -> bluetooth.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth audio"
+                wired != null -> wired.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Wired headphones"
+                else -> "Phone speaker"
+            }
+        }.getOrDefault("Phone speaker")
+        _audioState.update { it.copy(audioOutputDeviceName = deviceName) }
     }
 
     fun connect() {
@@ -382,8 +440,20 @@ class SonoraPlaybackController(
         mediaController?.repeatMode = snap.repeatMode.toMedia3Repeat()
     }
 
+    fun setRepeatMode(mode: RepeatModeState) {
+        val snap = queueManager.setRepeatMode(mode)
+        mediaController?.repeatMode = snap.repeatMode.toMedia3Repeat()
+    }
+
+    fun setSleepPlayLastToEnd(enabled: Boolean) {
+        audioCoordinator.setSleepPlayLastToEnd(enabled)
+    }
+
     fun setSleepTimer(minutes: Int?) {
-        audioCoordinator.startSleepTimer(minutes) {
+        audioCoordinator.startSleepTimer(
+            minutes = minutes,
+            isCurrentlyPlaying = { mediaController?.isPlaying == true || _audioState.value.isPlaying }
+        ) {
             mediaController?.pause()
             queueManager.snapshot.value.currentItem?.let { track ->
                 audioCoordinator.checkpointProgress(track.id, _audioState.value.positionMs, _audioState.value.durationMs, force = true)

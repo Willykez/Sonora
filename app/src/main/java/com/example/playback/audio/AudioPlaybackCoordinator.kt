@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Coordinates music playback policies: gapless defaults, playback speed, sleep timer countdown,
- * resume-after-interruption tracking, and throttled progress checkpoints to Room (never per-ms).
+ * Coordinates music playback policies: gapless defaults, playback speed, sleep timer countdown
+ * (with "Play last one to end" graceful track finish), and throttled progress checkpoints to Room.
  */
 class AudioPlaybackCoordinator(
     private val mediaDao: MediaDao,
@@ -28,6 +28,41 @@ class AudioPlaybackCoordinator(
 
     private val _sleepTimerRemainingSec = MutableStateFlow<Long?>(null)
     val sleepTimerRemainingSec: StateFlow<Long?> = _sleepTimerRemainingSec.asStateFlow()
+
+    private val _sleepPlayLastToEnd = MutableStateFlow(true)
+    val sleepPlayLastToEnd: StateFlow<Boolean> = _sleepPlayLastToEnd.asStateFlow()
+
+    private val _sleepPendingStopAfterTrack = MutableStateFlow(false)
+    val sleepPendingStopAfterTrack: StateFlow<Boolean> = _sleepPendingStopAfterTrack.asStateFlow()
+
+    init {
+        scope.launch {
+            preferences.settings.collect { settings ->
+                _sleepPlayLastToEnd.value = settings.sleepPlayLastToEnd
+            }
+        }
+    }
+
+    fun setSleepPlayLastToEnd(enabled: Boolean) {
+        _sleepPlayLastToEnd.value = enabled
+        scope.launch(Dispatchers.IO) {
+            preferences.setSleepPlayLastToEnd(enabled)
+        }
+        if (!enabled && _sleepPendingStopAfterTrack.value) {
+            _sleepPendingStopAfterTrack.value = false
+        }
+    }
+
+    fun consumePendingStopAfterTrack(): Boolean {
+        return if (_sleepPendingStopAfterTrack.value) {
+            _sleepPendingStopAfterTrack.value = false
+            _sleepTimerMinutes.value = null
+            _sleepTimerRemainingSec.value = null
+            true
+        } else {
+            false
+        }
+    }
 
     fun recordTrackStarted(mediaId: Long) {
         if (mediaId <= 0L) return
@@ -74,8 +109,9 @@ class AudioPlaybackCoordinator(
         }
     }
 
-    fun startSleepTimer(minutes: Int?, onExpired: () -> Unit) {
+    fun startSleepTimer(minutes: Int?, isCurrentlyPlaying: () -> Boolean = { true }, onExpired: () -> Unit) {
         sleepTimerJob?.cancel()
+        _sleepPendingStopAfterTrack.value = false
         _sleepTimerMinutes.value = minutes
         if (minutes == null || minutes <= 0) {
             _sleepTimerRemainingSec.value = null
@@ -90,9 +126,14 @@ class AudioPlaybackCoordinator(
                 _sleepTimerRemainingSec.value = remaining
             }
             if (isActive) {
-                _sleepTimerMinutes.value = null
-                _sleepTimerRemainingSec.value = null
-                onExpired()
+                if (_sleepPlayLastToEnd.value && isCurrentlyPlaying()) {
+                    _sleepTimerRemainingSec.value = 0L
+                    _sleepPendingStopAfterTrack.value = true
+                } else {
+                    _sleepTimerMinutes.value = null
+                    _sleepTimerRemainingSec.value = null
+                    onExpired()
+                }
             }
         }
     }

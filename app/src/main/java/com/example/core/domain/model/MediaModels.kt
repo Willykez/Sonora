@@ -116,20 +116,29 @@ data class MediaItemModel(
     val dateModifiedSec: Long = 0L
 )
 
+enum class VisualizerStyle(val label: String) {
+    HARMONY("Harmony"),
+    BOUNCE("Bounce"),
+    RISE("Rise"),
+    FLOW("Flow")
+}
+
 data class AlbumSummary(
     val id: Long,
     val title: String,
     val artist: String,
     val artworkUri: String?,
     val trackCount: Int,
-    val year: Int = 0
+    val year: Int = 0,
+    val previewTrackTitles: List<String> = emptyList()
 )
 
 data class ArtistSummary(
     val name: String,
     val albumCount: Int,
     val trackCount: Int,
-    val artworkUri: String?
+    val artworkUri: String?,
+    val previewTrackTitles: List<String> = emptyList()
 )
 
 data class FolderSummary(
@@ -146,7 +155,8 @@ data class PlaylistSummary(
     val id: Long,
     val name: String,
     val itemCount: Int,
-    val artworkUri: String?
+    val artworkUri: String?,
+    val previewTrackTitles: List<String> = emptyList()
 )
 
 enum class AudioFocusOwner {
@@ -184,8 +194,11 @@ data class AudioPlayerUiState(
     val repeatMode: RepeatModeState = RepeatModeState.OFF,
     val sleepTimerMinutes: Int? = null,
     val sleepTimerRemainingSec: Long? = null,
+    val sleepPlayLastToEnd: Boolean = false,
+    val sleepPendingStopAfterTrack: Boolean = false,
     val bassBoostEnabled: Boolean = false,
-    val equalizerPreset: String = "Flat",
+    val equalizerPreset: String = "Normal",
+    val audioOutputDeviceName: String = "Phone speaker",
     val activeFocusOwner: AudioFocusOwner = AudioFocusOwner.NONE
 ) {
     val isPlaying: Boolean get() = playbackState is PlaybackState.Playing

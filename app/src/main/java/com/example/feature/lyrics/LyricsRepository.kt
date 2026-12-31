@@ -377,6 +377,12 @@ class LyricsRepository(
         }
     }
 
+    suspend fun clearLyrics(mediaId: Long) {
+        withContext(Dispatchers.IO) {
+            lyricsDao.deleteForMedia(mediaId)
+        }
+    }
+
     private fun readBoundedLrc(uri: Uri): String? {
         val stream = context.contentResolver.openInputStream(uri) ?: return null
         stream.use { input ->

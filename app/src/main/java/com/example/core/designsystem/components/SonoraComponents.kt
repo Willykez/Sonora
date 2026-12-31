@@ -64,10 +64,29 @@ fun SonoraArtwork(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
     downsamplePx: Int? = 320,
+    showMusicNoteWhenNull: Boolean = false,
     @DrawableRes fallbackRes: Int = R.drawable.sonora_ambient_art_1797774646560
 ) {
     val colors = SonoraTheme.colors
     val context = LocalContext.current
+
+    if (showMusicNoteWhenNull && model.isNullOrBlank()) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(colors.elevated.copy(alpha = 0.86f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = contentDescription,
+                tint = colors.textSecondary.copy(alpha = 0.56f),
+                modifier = Modifier.fillMaxSize(0.46f)
+            )
+        }
+        return
+    }
+
     val request = remember(context, model, fallbackRes, downsamplePx) {
         ImageRequest.Builder(context)
             .data(model ?: fallbackRes)
@@ -159,21 +178,33 @@ fun SonoraMiniPlayer(
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    secondaryContentColor: Color? = null,
+    repeatMode: com.example.core.domain.model.RepeatModeState? = null,
+    onCycleRepeat: (() -> Unit)? = null
 ) {
     val colors = SonoraTheme.colors
+    val bg = containerColor ?: colors.surface.copy(alpha = 0.96f)
+    val fg = contentColor ?: colors.textPrimary
+    val fgSub = secondaryContentColor ?: fg.copy(alpha = 0.68f)
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onExpand)
             .testTag("mini_player_card"),
         shape = RoundedCornerShape(22.dp),
-        color = colors.surface.copy(alpha = 0.96f),
+        color = bg,
         shadowElevation = 10.dp,
         tonalElevation = 8.dp,
-        border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.outline.copy(alpha = 0.72f))
+        border = androidx.compose.foundation.BorderStroke(
+            0.75.dp,
+            if (containerColor != null) Color.White.copy(alpha = 0.08f) else colors.outline.copy(alpha = 0.72f)
+        )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -194,73 +225,90 @@ fun SonoraMiniPlayer(
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            color = colors.textPrimary,
+                            color = fg,
                             fontWeight = FontWeight.SemiBold
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(color = fgSub),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (repeatMode != null && onCycleRepeat != null) {
+                    IconButton(
+                        onClick = onCycleRepeat,
+                        modifier = Modifier.testTag("mini_player_repeat")
                     ) {
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        AudioQualityBadge(
-                            label = Formatters.formatShortBadge(track.mimeType, track.sampleRate)
+                        val icon = when (repeatMode) {
+                            com.example.core.domain.model.RepeatModeState.ONE -> Icons.Rounded.RepeatOne
+                            else -> Icons.Rounded.Repeat
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = "Repeat mode",
+                            tint = if (repeatMode == com.example.core.domain.model.RepeatModeState.OFF) {
+                                fg.copy(alpha = 0.56f)
+                            } else {
+                                fg
+                            },
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
-                Spacer(Modifier.width(4.dp))
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier.testTag("mini_player_play_pause")
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(colors.textPrimary),
+                            .background(fg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = colors.background,
+                            tint = bg,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                IconButton(
-                    onClick = onSkipNext,
-                    modifier = Modifier.testTag("mini_player_next")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Next track",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
+                if (repeatMode == null) {
+                    IconButton(
+                        onClick = onSkipNext,
+                        modifier = Modifier.testTag("mini_player_next")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next track",
+                            tint = fg,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp)
-                    .background(colors.elevated)
+                    .background(fg.copy(alpha = 0.14f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
                         .background(
-                            Brush.horizontalGradient(listOf(colors.accent, colors.accentBlue))
+                            if (containerColor != null) {
+                                Brush.horizontalGradient(listOf(fg.copy(alpha = 0.9f), fg))
+                            } else {
+                                Brush.horizontalGradient(listOf(colors.accent, colors.accentBlue))
+                            }
                         )
                 )
             }

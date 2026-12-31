@@ -67,6 +67,9 @@ class SonoraViewModel(
     val videoPlayerState: StateFlow<VideoPlayerUiState> = playbackController.videoState
     val audioEffectsManager = container.audioEffectsManager
     val audioEffectsState: StateFlow<AudioEffectsState> = audioEffectsManager.state
+    val tenBandEqDb: StateFlow<List<Int>> = audioEffectsManager.tenBandDb
+    val lyricsMediaIds: StateFlow<Set<Long>> = repository.lyricsMediaIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     val codecInfo: StateFlow<VideoCodecInfo> = playbackController.codecInfo
     val subtitleCues: StateFlow<List<SubtitleCue>> = playbackController.subtitleCues
     val subtitleOffsetMs: StateFlow<Long> = playbackController.subtitleOffsetMs
@@ -136,6 +139,51 @@ class SonoraViewModel(
     fun adjustLyricsOffset(offsetMs: Long) {
         val mediaId = audioPlayerState.value.currentTrack?.id ?: return
         viewModelScope.launch { lyricsRepository.adjustOffset(mediaId, offsetMs) }
+    }
+
+    fun clearLyricsForCurrentTrack() {
+        val mediaId = audioPlayerState.value.currentTrack?.id ?: return
+        viewModelScope.launch {
+            lyricsRepository.clearLyrics(mediaId)
+            _lastScanMessage.value = "Lyrics cleared"
+        }
+    }
+
+    fun setVisualizerEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setVisualizerEnabled(enabled) }
+    }
+
+    fun setVisualizerStyle(style: VisualizerStyle) {
+        viewModelScope.launch { preferences.setVisualizerStyle(style) }
+    }
+
+    fun renameTrack(mediaId: Long, newTitle: String, newArtist: String? = null) {
+        viewModelScope.launch {
+            if (newArtist != null) {
+                repository.updateTrackMetadata(mediaId, newTitle, newArtist)
+            } else {
+                repository.updateTrackTitle(mediaId, newTitle)
+            }
+            _lastScanMessage.value = "Updated \"$newTitle\""
+        }
+    }
+
+    fun showInfoMessage(message: String) {
+        _lastScanMessage.value = message
+    }
+
+    fun hideTrack(track: MediaItemModel) {
+        viewModelScope.launch {
+            repository.addExcludedLocation(track.folderPath, track.folderName)
+            _lastScanMessage.value = "Hidden folder \"${track.folderName}\" from scans"
+        }
+    }
+
+    fun deleteMediaRecordById(mediaId: Long) {
+        viewModelScope.launch {
+            repository.deleteMediaRecord(mediaId)
+            _lastScanMessage.value = "Removed from library index"
+        }
     }
 
     val historyEntries = repository.historyEntries

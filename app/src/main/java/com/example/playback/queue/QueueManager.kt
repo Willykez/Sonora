@@ -184,7 +184,11 @@ class QueueManager(
             RepeatModeState.ALL -> RepeatModeState.ONE
             RepeatModeState.ONE -> RepeatModeState.OFF
         }
-        val updated = current.copy(repeatMode = nextRepeat)
+        return setRepeatMode(nextRepeat)
+    }
+
+    fun setRepeatMode(mode: RepeatModeState): QueueSnapshot {
+        val updated = _snapshot.value.copy(repeatMode = mode)
         _snapshot.value = updated
         persistAsync(updated, 0L)
         return updated

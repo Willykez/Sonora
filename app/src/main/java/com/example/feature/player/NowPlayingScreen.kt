@@ -1,23 +1,27 @@
 package com.example.feature.player
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,30 +31,45 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.core.common.Formatters
-import com.example.core.designsystem.components.AudioQualityBadge
 import com.example.core.designsystem.components.SonoraArtwork
-import com.example.core.designsystem.components.SonoraWaveformSeekBar
 import com.example.core.designsystem.components.rememberAmbientPalette
-import com.example.core.designsystem.components.rememberReducedMotionEnabled
-import com.example.core.designsystem.theme.SonoraTheme
-import com.example.core.domain.model.AudioPlayerUiState
-import com.example.core.domain.model.LyricsState
-import com.example.core.domain.model.MediaItemModel
-import com.example.core.domain.model.RepeatModeState
-import com.example.feature.lyrics.SonoraLyricsViewport
+import com.example.core.domain.model.*
+import com.example.playback.effects.EqCurvePresetSpec
+
+private enum class PlayerSheetType {
+    NONE,
+    EQUALIZER,
+    LYRICS,
+    QUEUE,
+    SPEED,
+    SLEEP_TIMER,
+    VISUALIZER,
+    TRACK_OPTIONS
+}
 
 @Composable
 fun NowPlayingScreen(
     state: AudioPlayerUiState,
     lyricsState: LyricsState,
+    effectsState: AudioEffectsState = AudioEffectsState(),
+    tenBandDb: List<Int> = List(10) { 0 },
+    visualizerEnabled: Boolean = true,
+    visualizerStyle: VisualizerStyle = VisualizerStyle.HARMONY,
+    playlists: List<PlaylistSummary> = emptyList(),
+    lyricsMediaIds: Set<Long> = emptySet(),
     onBack: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -59,21 +78,40 @@ fun NowPlayingScreen(
     onSeekBy: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onSetRepeatMode: (RepeatModeState) -> Unit = { _ -> onCycleRepeat() },
+    onSetSpeed: (Float) -> Unit = {},
+    onSetSleepTimer: (Int?) -> Unit = {},
+    onSetSleepPlayLastToEnd: (Boolean) -> Unit = {},
+    onToggleVisualizerEnabled: (Boolean) -> Unit = {},
+    onSelectVisualizerStyle: (VisualizerStyle) -> Unit = {},
+    onToggleEqEnabled: (Boolean) -> Unit = {},
+    onSetEqBandDb: (Int, Int) -> Unit = { _, _ -> },
+    onApplyEqPreset: (EqCurvePresetSpec) -> Unit = {},
+    onRefreshOutputDevice: () -> Unit = {},
     onToggleFavorite: (MediaItemModel) -> Unit,
     onSelectQueueItem: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     onClearQueue: () -> Unit,
     onSaveQueueAsPlaylist: (String) -> Unit,
-    onOpenLyrics: () -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenSearch: () -> Unit,
+    onImportLrc: () -> Unit = {},
+    onSaveLyrics: (String) -> Unit = {},
+    onClearLyrics: () -> Unit = {},
+    onRenameTrack: (Long, String, String) -> Unit = { _, _, _ -> },
+    onAddTrackToPlaylist: (Long, Long) -> Unit = { _, _ -> },
+    onMakeRingtone: (MediaItemModel) -> Unit = {},
+    onHideTrack: (MediaItemModel) -> Unit = {},
+    onDeleteTrack: (Long) -> Unit = {},
+    onOpenVideoForMv: (MediaItemModel) -> Unit = {},
+    onPrepareInlineMv: (MediaItemModel?) -> Unit = {},
+    onAttachMvSurface: (PlayerView) -> Unit = {},
+    onDetachMvSurface: (PlayerView) -> Unit = {},
+    onOpenLyrics: () -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val colors = SonoraTheme.colors
-    val onAccent = MaterialTheme.colorScheme.onPrimary
     val context = LocalContext.current
-    val reducedMotion = rememberReducedMotionEnabled()
     val track = state.currentTrack
     val ambient = rememberAmbientPalette(
         context = context,
@@ -81,489 +119,639 @@ fun NowPlayingScreen(
         fallbackRes = R.drawable.sonora_ambient_art_1797774646560
     )
 
-    val waveform = remember(track?.id) {
-        Formatters.deterministicWaveform(track?.id ?: 42L, barCount = 72)
+    val bgColor by animateColorAsState(
+        targetValue = ambient.playerSurface,
+        animationSpec = tween(durationMillis = 520),
+        label = "player_bg"
+    )
+    val primaryInk by animateColorAsState(
+        targetValue = ambient.onPlayerPrimary,
+        animationSpec = tween(durationMillis = 420),
+        label = "player_ink_primary"
+    )
+    val secondaryInk by animateColorAsState(
+        targetValue = ambient.onPlayerSecondary,
+        animationSpec = tween(durationMillis = 420),
+        label = "player_ink_secondary"
+    )
+
+    var activeSheet by remember { mutableStateOf(PlayerSheetType.NONE) }
+    var isMvMode by remember(track?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(isMvMode, track?.id) {
+        if (isMvMode && track != null && track.kind == MediaKind.VIDEO) {
+            onPrepareInlineMv(track)
+        } else if (!isMvMode) {
+            onPrepareInlineMv(null)
+        }
     }
+
+    BackHandler(enabled = activeSheet != PlayerSheetType.NONE) {
+        activeSheet = PlayerSheetType.NONE
+    }
+
     val duration = state.durationMs.coerceAtLeast(1L)
     val progress = (state.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-
-    var showLyricsInline by remember { mutableStateOf(false) }
-    var showInfoDialog by remember { mutableStateOf(false) }
-    var showQueueSheet by remember { mutableStateOf(false) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubProgress by remember { mutableFloatStateOf(progress) }
+    val shownProgress = if (scrubbing) scrubProgress else progress
 
     val displayTitle = remember(track?.title) {
         track?.title?.let(Formatters::formatSmartTitle) ?: "No track selected"
     }
 
-    BoxWithConstraints(
+    val activeLyricLine = remember(lyricsState.lines, lyricsState.isSynced, state.positionMs, lyricsState.offsetMs) {
+        when {
+            lyricsState.lines.isEmpty() -> "Lyrics"
+            lyricsState.isSynced -> {
+                val adj = state.positionMs + lyricsState.offsetMs
+                lyricsState.lines.lastOrNull { it.startTimeMs <= adj }?.text ?: lyricsState.lines.first().text
+            }
+            else -> lyricsState.lines.first().text
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to ambient.topLeft.copy(alpha = if (colors.isDark) 0.72f else 0.24f),
-                    0.30f to ambient.topRight.copy(alpha = if (colors.isDark) 0.42f else 0.14f),
-                    0.58f to ambient.bottom.copy(alpha = if (colors.isDark) 0.75f else 0.08f),
-                    0.82f to colors.background,
-                    1.0f to colors.background
+                    colors = listOf(
+                        bgColor,
+                        bgColor.copy(alpha = 0.96f),
+                        bgColor
+                    )
                 )
             )
+            .pointerInput(activeSheet) {
+                if (activeSheet != PlayerSheetType.NONE) return@pointerInput
+                var totalDrag = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        totalDrag += dragAmount
+                    },
+                    onDragEnd = {
+                        if (totalDrag > 160f) onBack()
+                    }
+                )
+            }
     ) {
-        val isWidePane = maxWidth >= 600.dp
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Minimal Top Bar: Collapse | Handle | Lyrics Toggle (no 3-dots, no visualizer)
-            Row(
+            // Top area: either edge-to-edge MV video fading smoothly into bg OR Cover Mode rounded artwork
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f)
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("now_playing_back")) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Collapse player",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(colors.textSecondary.copy(alpha = 0.45f))
-                )
-                IconButton(
-                    onClick = { showLyricsInline = !showLyricsInline },
-                    modifier = Modifier.testTag("now_playing_toggle_lyrics")
-                ) {
-                    Icon(
-                        imageVector = if (showLyricsInline) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                        contentDescription = if (showLyricsInline) "Show album art" else "Show lyrics",
-                        tint = if (showLyricsInline) colors.accent else colors.textPrimary
-                    )
-                }
-            }
-
-            if (!isWidePane) {
-                Spacer(Modifier.height(6.dp))
-
-                // Artwork <-> Inline Synced Lyrics viewport
-                AnimatedContent(
-                    targetState = showLyricsInline,
-                    transitionSpec = {
-                        if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                        else fadeIn(tween(260)) togetherWith fadeOut(tween(200))
-                    },
-                    label = "artwork_lyrics_switch",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = true)
-                        .padding(horizontal = 24.dp)
-                ) { showingLyrics ->
-                    if (showingLyrics) {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            shape = RoundedCornerShape(22.dp),
-                            color = colors.surface.copy(alpha = 0.62f),
-                            border = BorderStroke(0.75.dp, colors.outline.copy(alpha = 0.45f))
-                        ) {
-                            SonoraLyricsViewport(
-                                lyricsState = lyricsState,
-                                positionMs = state.positionMs,
-                                onSeekTo = onSeekTo,
-                                centeredText = true,
-                                modifier = Modifier.fillMaxSize(),
-                                emptyAction = {
-                                    TextButton(onClick = onOpenLyrics) {
-                                        Text("Import or Add Lyrics", color = colors.accent, fontWeight = FontWeight.SemiBold)
-                                    }
+                if (isMvMode && track != null && track.kind == MediaKind.VIDEO) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    onAttachMvSurface(this)
                                 }
+                            },
+                            update = { view -> onAttachMvSurface(view) },
+                            onRelease = { view -> onDetachMvSurface(view) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Seamless soft vertical gradient melting video into dynamic solid background
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(110.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, bgColor.copy(alpha = 0.72f), bgColor)
+                                    )
+                                )
+                        )
+                        // Subtle bottom-aligned lyric/caption slot when lyrics exist
+                        if (lyricsState.lines.isNotEmpty() && activeLyricLine != "Lyrics") {
+                            Text(
+                                text = activeLyricLine,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 24.dp, vertical = 14.dp)
                             )
                         }
-                    } else {
-                        AnimatedContent(
-                            targetState = track?.artworkUri to (track?.album ?: "Album artwork"),
-                            transitionSpec = {
-                                if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                else fadeIn(tween(320)) togetherWith fadeOut(tween(240))
-                            },
-                            label = "artwork_crossfade",
-                            modifier = Modifier.fillMaxSize()
-                        ) { (artUri, desc) ->
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                SonoraArtwork(
-                                    model = artUri,
-                                    contentDescription = desc,
-                                    cornerRadius = 24.dp,
-                                    downsamplePx = null,
-                                    fallbackRes = R.drawable.sonora_ambient_art_1797774646560,
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                                        .shadow(
-                                            elevation = 22.dp,
-                                            shape = RoundedCornerShape(24.dp),
-                                            ambientColor = Color.Black,
-                                            spotColor = Color.Black
-                                        )
-                                )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .clickable { onBack() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Collapse player",
+                                tint = secondaryInk.copy(alpha = 0.65f),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val artSize = minOf(maxWidth, maxHeight).coerceAtLeast(220.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(artSize)
+                                    .shadow(
+                                        elevation = 18.dp,
+                                        shape = RoundedCornerShape(20.dp),
+                                        ambientColor = Color.Black.copy(alpha = 0.35f)
+                                    )
+                                    .clip(RoundedCornerShape(20.dp))
+                            ) {
+                                AnimatedContent(
+                                    targetState = track?.artworkUri,
+                                    transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(240)) },
+                                    label = "artwork_swap"
+                                ) { uri ->
+                                    SonoraArtwork(
+                                        model = uri,
+                                        contentDescription = track?.album ?: "Album artwork",
+                                        downsamplePx = 720,
+                                        cornerRadius = 20.dp,
+                                        showMusicNoteWhenNull = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
 
-                Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+            Spacer(Modifier.height(18.dp))
 
-                // Interactive Waveform Seek Bar (strictly for scrubbing progress)
-                SonoraWaveformSeekBar(
-                    amplitudes = waveform,
-                    progress = progress,
-                    positionMs = state.positionMs,
-                    durationMs = state.durationMs,
-                    onSeekFraction = { frac -> onSeekTo((frac * duration).toLong()) },
-                    modifier = Modifier.padding(horizontal = 22.dp)
-                )
-
-                Spacer(Modifier.height(14.dp))
-            } else {
-                // Wide / Tablet / Landscape Two-Pane Header
+            // Track title, artist, optional MV badge, Favorite Heart, MoreVert
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            color = primaryInk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = track?.artist ?: "Local Library",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = secondaryInk,
+                            fontSize = 14.5.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (track != null && track.kind == MediaKind.VIDEO) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { isMvMode = !isMvMode }
+                                .testTag("now_playing_mv_badge"),
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isMvMode) primaryInk else Color.Transparent,
+                            border = BorderStroke(1.dp, if (isMvMode) primaryInk else secondaryInk.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "MV",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (isMvMode) bgColor else primaryInk,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { track?.let(onToggleFavorite) },
+                        modifier = Modifier.testTag("now_playing_favorite")
+                    ) {
+                        Icon(
+                            imageVector = if (track?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (track?.isFavorite == true) primaryInk else secondaryInk,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { activeSheet = PlayerSheetType.TRACK_OPTIONS },
+                        modifier = Modifier.testTag("now_playing_more")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Track options",
+                            tint = secondaryInk,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(if (isMvMode) 36.dp else 20.dp))
+
+            // In Cover Mode show live visualizer along top edge of seek bar; hide in MV Video Mode
+            if (!isMvMode) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 28.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(62.dp)
+                        .clickable { activeSheet = PlayerSheetType.VISUALIZER }
+                        .testTag("now_playing_visualizer_bar"),
+                    contentAlignment = Alignment.BottomCenter
                 ) {
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SonoraArtwork(
-                            model = track?.artworkUri,
-                            contentDescription = track?.album ?: "Album artwork",
-                            cornerRadius = 24.dp,
-                            downsamplePx = null,
-                            fallbackRes = R.drawable.sonora_ambient_art_1797774646560,
-                            modifier = Modifier
-                                .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                                .shadow(20.dp, RoundedCornerShape(24.dp))
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (showLyricsInline) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(210.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                color = colors.surface.copy(alpha = 0.65f)
-                            ) {
-                                SonoraLyricsViewport(
-                                    lyricsState = lyricsState,
-                                    positionMs = state.positionMs,
-                                    onSeekTo = onSeekTo,
-                                    centeredText = true
-                                )
-                            }
-                        }
-                        SonoraWaveformSeekBar(
-                            amplitudes = waveform,
-                            progress = progress,
-                            positionMs = state.positionMs,
-                            durationMs = state.durationMs,
-                            onSeekFraction = { frac -> onSeekTo((frac * duration).toLong()) }
-                        )
-                    }
+                    MusicVisualizerBar(
+                        style = visualizerStyle,
+                        enabled = visualizerEnabled,
+                        isPlaying = state.isPlaying,
+                        tintColor = primaryInk,
+                        trackSeed = track?.id ?: 7L,
+                        positionMs = state.positionMs,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
 
-            // Centered Track Metadata + Clean Format Badge
-            Text(
-                text = displayTitle,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp)
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (track != null) "${track.artist} · ${track.album}" else "Select a local song from Music Library",
-                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 28.dp)
-            )
-            Spacer(Modifier.height(10.dp))
-            AudioQualityBadge(
-                label = if (track != null) {
-                    Formatters.formatCodecSampleRate(track.mimeType, track.sampleRate)
-                } else {
-                    "Offline · Media3"
+            // Slim seek bar sitting flush below visualizer baseline
+            Slider(
+                value = shownProgress,
+                onValueChange = {
+                    scrubbing = true
+                    scrubProgress = it
                 },
-                showIcon = true
+                onValueChangeFinished = {
+                    scrubbing = false
+                    onSeekTo((scrubProgress * duration).toLong())
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = primaryInk,
+                    activeTrackColor = primaryInk,
+                    inactiveTrackColor = primaryInk.copy(alpha = 0.2f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .testTag("now_playing_seekbar")
             )
-            state.sleepTimerRemainingSec?.let { rem ->
-                Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val shownPos = if (scrubbing) (scrubProgress * duration).toLong() else state.positionMs
                 Text(
-                    text = "Sleep timer · ${rem / 60}:${(rem % 60).toString().padStart(2, '0')}",
-                    style = MaterialTheme.typography.labelSmall.copy(color = colors.accent)
+                    text = Formatters.formatDuration(shownPos),
+                    style = MaterialTheme.typography.labelSmall.copy(color = secondaryInk, fontSize = 11.5.sp)
                 )
-            }
-            state.errorMessage?.let { err ->
-                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = err,
-                    style = MaterialTheme.typography.labelSmall.copy(color = colors.error),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 20.dp)
+                    text = Formatters.formatDuration(state.durationMs),
+                    style = MaterialTheme.typography.labelSmall.copy(color = secondaryInk, fontSize = 11.5.sp)
                 )
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Balanced 5-item Utility Row: Favorite | Info | Queue Index | Repeat | Shuffle (NO 3-dots!)
+            // Clean 3-button centered transport row
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = { track?.let(onToggleFavorite) },
-                    modifier = Modifier.testTag("player_favorite_button")
+                    onClick = onPrevious,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .testTag("now_playing_previous")
                 ) {
                     Icon(
-                        imageVector = if (track?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = if (track?.isFavorite == true) colors.error else colors.textPrimary
+                        imageVector = Icons.Rounded.FastRewind,
+                        contentDescription = "Previous track",
+                        tint = primaryInk,
+                        modifier = Modifier.size(40.dp)
                     )
                 }
-
-                IconButton(onClick = { showInfoDialog = true }, modifier = Modifier.testTag("player_info_button")) {
-                    Icon(Icons.Outlined.Info, contentDescription = "Track info", tint = colors.textPrimary)
-                }
-
-                Text(
-                    text = if (state.queue.isEmpty()) "0 / 0" else "${state.currentIndex + 1} / ${state.queue.size}",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        color = colors.textSecondary,
-                        fontWeight = FontWeight.SemiBold
-                    ),
+                IconButton(
+                    onClick = onTogglePlayPause,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { showQueueSheet = true }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag("player_queue_counter")
-                )
-
-                IconButton(onClick = onCycleRepeat, modifier = Modifier.testTag("player_repeat_button")) {
-                    Icon(
-                        imageVector = if (state.repeatMode == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = "Repeat mode",
-                        tint = if (state.repeatMode == RepeatModeState.OFF) colors.textPrimary else colors.accent
-                    )
-                }
-
-                IconButton(onClick = onToggleShuffle, modifier = Modifier.testTag("player_shuffle_button")) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (state.shuffleEnabled) colors.accent else colors.textPrimary
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Centered Elevated Rounded Pill Playback Card (matching Video Player design)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(999.dp),
-                color = colors.elevated.copy(alpha = 0.92f),
-                border = BorderStroke(0.9.dp, colors.outline.copy(alpha = 0.65f)),
-                shadowElevation = 10.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(74.dp)
+                        .testTag("now_playing_play_pause")
                 ) {
-                    IconButton(
-                        onClick = onPrevious,
-                        modifier = Modifier.testTag("player_prev_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Previous track",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { onSeekBy(-10_000L) },
-                        modifier = Modifier.testTag("player_back_10_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Replay10,
-                            contentDescription = "Rewind 10 seconds",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .size(66.dp)
-                            .shadow(
-                                elevation = 16.dp,
-                                shape = CircleShape,
-                                ambientColor = colors.accent.copy(alpha = 0.5f),
-                                spotColor = colors.accent.copy(alpha = 0.5f)
-                            )
-                            .clip(CircleShape)
-                            .clickable(onClick = onTogglePlayPause)
-                            .testTag("player_play_pause_button"),
-                        shape = CircleShape,
-                        color = colors.accent
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (state.isPlaying) "Pause" else "Play",
-                                tint = onAccent,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { onSeekBy(10_000L) },
-                        modifier = Modifier.testTag("player_forward_10_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Forward10,
-                            contentDescription = "Forward 10 seconds",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onNext,
-                        modifier = Modifier.testTag("player_next_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Next track",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        tint = primaryInk,
+                        modifier = Modifier.size(54.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .testTag("now_playing_next")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Next track",
+                        tint = primaryInk,
+                        modifier = Modifier.size(40.dp)
+                    )
                 }
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // Compact 4-icon Bottom Utility Dock: Lyrics | Equalizer | Search | Queue (NO Visualizer)
-            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.5f))
+            // Bottom 3-part bar: EQ (with ON badge) | Live current lyric line | Queue + Loop
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surface.copy(alpha = 0.85f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onOpenLyrics, modifier = Modifier.testTag("util_lyrics")) {
-                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Lyrics", tint = colors.textSecondary)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            onRefreshOutputDevice()
+                            activeSheet = PlayerSheetType.EQUALIZER
+                        }
+                        .testTag("now_playing_eq_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Equalizer",
+                        tint = primaryInk,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (effectsState.isEnabled) {
+                        Text(
+                            text = "ON",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = primaryInk,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 4.dp)
+                        )
+                    }
                 }
-                IconButton(onClick = onOpenEqualizer, modifier = Modifier.testTag("util_equalizer")) {
-                    Icon(Icons.Rounded.Tune, contentDescription = "Equalizer", tint = colors.textSecondary)
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { activeSheet = PlayerSheetType.LYRICS }
+                        .padding(horizontal = 10.dp)
+                        .testTag("now_playing_lyrics_line"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = activeLyricLine,
+                        transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                        label = "lyric_snippet"
+                    ) { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = if (lyricsState.lines.isNotEmpty()) primaryInk.copy(alpha = 0.88f) else secondaryInk,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.5.sp
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                IconButton(onClick = onOpenSearch, modifier = Modifier.testTag("util_search")) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = colors.textSecondary)
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { activeSheet = PlayerSheetType.QUEUE }
+                        .testTag("now_playing_queue_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        contentDescription = "Playback queue",
+                        tint = primaryInk,
+                        modifier = Modifier.size(27.dp)
+                    )
                 }
-                IconButton(onClick = { showQueueSheet = true }, modifier = Modifier.testTag("util_queue")) {
-                    Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = "Queue", tint = colors.textSecondary)
-                }
+            }
             }
         }
-    }
 
-    if (showInfoDialog) {
-        AlertDialog(
-            onDismissRequest = { showInfoDialog = false },
-            containerColor = colors.elevated,
-            title = { Text(displayTitle, color = colors.textPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    InfoLine("Artist", track?.artist ?: "—")
-                    InfoLine("Album", track?.album ?: "—")
-                    InfoLine("Format", Formatters.formatAudioQuality(track?.mimeType, track?.bitrate ?: 0, track?.sampleRate ?: 0))
-                    InfoLine("Duration", Formatters.formatDuration(track?.durationMs ?: 0L))
-                    InfoLine("Size", Formatters.formatFileSize(track?.sizeBytes ?: 0L))
-                    InfoLine("Folder", track?.folderName ?: "—")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showInfoDialog = false }) { Text("Close", color = colors.accent) }
+        // Overlay sheets with smooth slide/fade transitions
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.EQUALIZER,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 5 },
+            exit = fadeOut(tween(150)) + slideOutVertically { it / 5 }
+        ) {
+            EqualizerBottomSheet(
+                track = track,
+                isPlaying = state.isPlaying,
+                progressFraction = shownProgress,
+                effectsState = effectsState,
+                tenBandDb = tenBandDb,
+                outputDeviceName = state.audioOutputDeviceName,
+                backdropColor = bgColor,
+                sheetColor = ambient.sheetSurface,
+                cardColor = ambient.sheetCardSurface,
+                accentPillColor = ambient.playerAccentPill,
+                onAccentPillColor = ambient.onPlayerAccentPill,
+                onTogglePlayPause = onTogglePlayPause,
+                onToggleEnabled = onToggleEqEnabled,
+                onSetBandDb = onSetEqBandDb,
+                onApplyPreset = onApplyEqPreset,
+                onDismiss = { activeSheet = PlayerSheetType.NONE }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.LYRICS,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 5 },
+            exit = fadeOut(tween(150)) + slideOutVertically { it / 5 }
+        ) {
+            LyricsBottomSheet(
+                track = track,
+                isPlaying = state.isPlaying,
+                progressFraction = shownProgress,
+                lyricsState = lyricsState,
+                positionMs = state.positionMs,
+                backdropColor = bgColor,
+                sheetColor = ambient.sheetSurface,
+                accentPillColor = ambient.playerAccentPill,
+                onTogglePlayPause = onTogglePlayPause,
+                onSeekTo = onSeekTo,
+                onImportLrc = onImportLrc,
+                onSaveLyrics = onSaveLyrics,
+                onClearLyrics = onClearLyrics,
+                onDismiss = { activeSheet = PlayerSheetType.NONE }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.QUEUE,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 5 },
+            exit = fadeOut(tween(150)) + slideOutVertically { it / 5 }
+        ) {
+            QueueBottomSheet(
+                track = track,
+                queue = state.queue,
+                currentIndex = state.currentIndex,
+                isPlaying = state.isPlaying,
+                progressFraction = shownProgress,
+                shuffleEnabled = state.shuffleEnabled,
+                repeatMode = state.repeatMode,
+                lyricsMediaIds = lyricsMediaIds,
+                backdropColor = bgColor,
+                sheetColor = ambient.sheetSurface,
+                cardColor = ambient.sheetCardSurface,
+                accentPillColor = ambient.playerAccentPill,
+                onAccentPillColor = ambient.onPlayerAccentPill,
+                onTogglePlayPause = onTogglePlayPause,
+                onSelectIndex = onSelectQueueItem,
+                onMoveItem = onMoveQueueItem,
+                onRemoveAt = onRemoveQueueItem,
+                onClearQueue = onClearQueue,
+                onSetRepeatMode = onSetRepeatMode,
+                onToggleShuffle = onToggleShuffle,
+                onDismiss = { activeSheet = PlayerSheetType.NONE }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.SPEED,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(140))
+        ) {
+            SpeedBottomSheet(
+                currentSpeed = state.playbackSpeed,
+                sheetColor = ambient.sheetSurface,
+                accentColor = ambient.playerAccentPill,
+                onSelectSpeed = onSetSpeed,
+                onDismiss = { activeSheet = PlayerSheetType.NONE }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.SLEEP_TIMER,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(140))
+        ) {
+            SleepTimerBottomSheet(
+                activeMinutes = state.sleepTimerMinutes,
+                remainingSec = state.sleepTimerRemainingSec,
+                playLastToEnd = state.sleepPlayLastToEnd,
+                sheetColor = ambient.sheetSurface,
+                accentColor = ambient.playerAccentPill,
+                onSetTimer = onSetSleepTimer,
+                onTogglePlayLastToEnd = onSetSleepPlayLastToEnd,
+                onDismiss = { activeSheet = PlayerSheetType.NONE }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.VISUALIZER,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(140))
+        ) {
+            VisualizerPickerSheet(
+                enabled = visualizerEnabled,
+                selectedStyle = visualizerStyle,
+                sheetColor = ambient.sheetSurface,
+                cardColor = ambient.sheetCardSurface,
+                accentPillColor = ambient.playerAccentPill,
+                onToggleEnabled = onToggleVisualizerEnabled,
+                onSelectStyle = onSelectVisualizerStyle,
+                onDismiss = { activeSheet = PlayerSheetType.NONE }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = activeSheet == PlayerSheetType.TRACK_OPTIONS && track != null,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(140))
+        ) {
+            if (track != null) {
+                TrackOptionsBottomSheet(
+                    track = track,
+                    playlists = playlists,
+                    sheetColor = ambient.sheetSurface,
+                    onRenameTrack = { newTitle, newArtist -> onRenameTrack(track.id, newTitle, newArtist) },
+                    onAddToPlaylist = { plId -> onAddTrackToPlaylist(plId, track.id) },
+                    onShare = {
+                        runCatching {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = track.mimeType.ifBlank { "audio/*" }
+                                putExtra(Intent.EXTRA_STREAM, Uri.parse(track.contentUri))
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share ${track.title}"))
+                        }
+                    },
+                    onOpenVisualizer = { activeSheet = PlayerSheetType.VISUALIZER },
+                    onOpenSpeed = { activeSheet = PlayerSheetType.SPEED },
+                    onMakeRingtone = { onMakeRingtone(track) },
+                    onOpenSleepTimer = { activeSheet = PlayerSheetType.SLEEP_TIMER },
+                    onHideTrack = { onHideTrack(track) },
+                    onDeleteTrack = { onDeleteTrack(track.id) },
+                    onDismiss = { activeSheet = PlayerSheetType.NONE }
+                )
             }
-        )
-    }
-
-    if (showQueueSheet) {
-        QueueSheet(
-            queue = state.queue,
-            currentIndex = state.currentIndex,
-            onDismiss = { showQueueSheet = false },
-            onSelectIndex = { idx ->
-                onSelectQueueItem(idx)
-                showQueueSheet = false
-            },
-            onMoveItem = onMoveQueueItem,
-            onRemoveAt = onRemoveQueueItem,
-            onClearQueue = onClearQueue,
-            onSaveAsPlaylist = onSaveQueueAsPlaylist
-        )
-    }
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    val colors = SonoraTheme.colors
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary))
-        Spacer(Modifier.width(12.dp))
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        }
     }
 }

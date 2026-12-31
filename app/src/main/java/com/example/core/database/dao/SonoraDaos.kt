@@ -55,6 +55,12 @@ interface MediaDao {
     @Query("UPDATE media_items SET isFavorite = :favorite WHERE id = :mediaId")
     suspend fun setFavorite(mediaId: Long, favorite: Boolean)
 
+    @Query("UPDATE media_items SET title = :title WHERE id = :mediaId")
+    suspend fun updateTitle(mediaId: Long, title: String)
+
+    @Query("UPDATE media_items SET title = :title, artist = :artist WHERE id = :mediaId")
+    suspend fun updateMetadata(mediaId: Long, title: String, artist: String)
+
     @Query("UPDATE media_items SET playCount = playCount + 1, lastPlayedAt = :playedAt WHERE id = :mediaId")
     suspend fun recordPlay(mediaId: Long, playedAt: Long)
 
@@ -195,6 +201,9 @@ interface LyricsDao {
 
     @Query("DELETE FROM lyrics WHERE mediaId = :mediaId")
     suspend fun deleteForMedia(mediaId: Long)
+
+    @Query("SELECT mediaId FROM lyrics WHERE TRIM(content) != ''")
+    fun observeMediaIdsWithLyrics(): Flow<List<Long>>
 }
 
 @Dao
